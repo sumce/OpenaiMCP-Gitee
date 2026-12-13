@@ -10,7 +10,8 @@
     "test": "node --test",
     "build": "cf build",
     "dev": "cf dev",
-    "deploy": "cf deploy"
+    "deploy": "cf deploy",
+    "test:integration": "node integration/oauth.mjs"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.4.2"
@@ -18,6 +19,7 @@
   "devDependencies": {
     "cf": "^1.0.0",
     "@cloudflare/vite-plugin": "^2.0.0",
-    "vite": "^8.0.0"
+    "vite": "^8.0.0",
+    "miniflare": "^4.0.0"
   }
 }
