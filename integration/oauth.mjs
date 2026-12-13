@@ -96,6 +96,10 @@ try{
   const read=(await (await expect(await send(a.access,null,fileReq),200)).json()).result;
   assert.equal(read.structuredContent.file_content,sample);assert.equal(read.content[0].text,sample);
   await expect(await send(b.access,session,fileReq),404);
+  const branchReq={jsonrpc:"2.0",id:6,method:"tools/call",params:{name:"create_branch",arguments:{owner:"alice",repo:"test",branch_name:"fix/bug",refs:"main"}}};
+  assert.equal((await (await expect(await send(a.access,null,branchReq),200)).json()).error.code,-32602);
+  accounts.intercept({method:"POST",path:"/api/v5/repos/alice/test/branches",headers:{authorization:"Bearer test_pat_for_account_b"}}).reply(201,JSON.stringify({name:"fix/bug",commit:{sha:"a".repeat(40)}}),{headers:{"content-type":"application/json"}});
+  assert.equal((await (await expect(await send(b.access,null,branchReq),200)).json()).result.structuredContent.created,true);
   await expect(await call("/revoke",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded",origin},body:new URLSearchParams({code:a.recovery}).toString()}),200);
   await expect(await send(a.access),401);
   upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_b"}}).reply(200,'{"owner":"B"}');
