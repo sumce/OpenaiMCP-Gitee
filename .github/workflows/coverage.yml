@@ -1,0 +1,29 @@
+name: Gitee interface coverage audit
+on:
+  workflow_dispatch:
+  push:
+    paths:
+      - 'scripts/audit-coverage.mjs'
+      - '.github/workflows/coverage.yml'
+permissions:
+  contents: read
+jobs:
+  audit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - name: Retrieve public API definitions
+        run: |
+          mkdir -p audit-input
+          curl --fail --show-error --silent --max-time 30 https://gitee.com/api/v5/swagger_doc.json -o audit-input/swagger.json || echo 'Official Swagger unavailable'
+          curl --show-error --silent --max-time 20 -X POST https://api.gitee.com/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' --data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' -o audit-input/mcp.json || echo 'Public catalog unavailable'
+      - name: Generate full operation inventory and mapping report
+        run: node scripts/audit-coverage.mjs audit-input/swagger.json audit-output audit-input/mcp.json
+      - uses: actions/upload-artifact@v4
+        with:
+          name: gitee-interface-coverage
+          path: audit-output/
+          if-no-files-found: error
