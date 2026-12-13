@@ -1,4 +1,4 @@
-# OpenaiMCP-Gitee v0.3.0 — Public multi-user preview
+# OpenaiMCP-Gitee v0.3.1 — Public multi-user preview
 
 Unofficial, open-source Gitee MCP gateway for ChatGPT. Each connection uses the user's own PAT; no shared administrator token. Uses OAuth 2.1/DCR, S256 PKCE, Cloudflare Workers OAuth Provider encrypted grant properties, and grant-specific authenticated encryption for MCP session IDs.
 
@@ -29,6 +29,10 @@ Unofficial, open-source Gitee MCP gateway for ChatGPT. Each connection uses the 
 - Tool catalog is filtered to documented names; annotations and OAuth security schemes are generated locally, unknown tools and unapproved writes blocked at call time. Only tool-related MCP methods exposed. Initialization advertises gateway identity. JSON and bounded SSE catalog responses supported.
 - Verification: run npm test, npm run build, npm run test:integration. Runtime test uses mocked Gitee and ChatGPT metadata, not real user tokens. Test with MCP Inspector and real accounts before claiming full compliance; actual production edge access and remote schemas require verification.
 - No OIDC/workspace domain restriction claim, no marketplace approval, no assertion that all Gitee tools are supported.
+
+## Browser authorization fix (v0.3.1)
+
+HTML navigation forms under Referrer-Policy: no-referrer can send Origin: null, which the CSRF origin check correctly rejects. Use strict-origin (origin only, no query/path) for HTML pages, preserve exact Origin validation, and explicitly permit the ChatGPT OAuth callback in the authorization page's form-action CSP. Error codes AUTH_START, AUTH_ORIGIN, AUTH_CONSENT distinguish failures without exposing credentials or internal exceptions. Start a fresh authorization after updating.
 
 ## References
 - https://developers.openai.com/plugins/build/auth
