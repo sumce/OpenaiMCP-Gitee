@@ -1,6 +1,6 @@
 {
   "name": "openai-mcp-gitee",
-  "version": "0.4.0",
+  "version": "0.5.0",
   "private": true,
   "type": "module",
   "engines": {
@@ -11,7 +11,8 @@
     "build": "cf build",
     "dev": "cf dev",
     "deploy": "cf deploy",
-    "test:integration": "node integration/oauth.mjs"
+    "test:integration": "node integration/oauth.mjs",
+    "test:ui": "node integration/ui.mjs"
   },
   "dependencies": {
     "@cloudflare/workers-oauth-provider": "1.4.2"
@@ -20,7 +21,9 @@
     "cf": "^1.0.0",
     "@cloudflare/vite-plugin": "^2.0.0",
     "vite": "^8.0.0",
-    "miniflare": "^4.0.0"
+    "miniflare": "^4.0.0",
+    "playwright": "1.56.1",
+    "axe-core": "4.10.3"
   },
   "license": "MIT"
 }
