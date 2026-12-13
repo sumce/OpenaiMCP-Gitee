@@ -1,6 +1,6 @@
 # OpenaiMCP-Gitee
 
-Unofficial, open-source Gitee MCP gateway for ChatGPT. Current release: **v0.3.3**.
+Unofficial, open-source Gitee MCP gateway for ChatGPT. Current release: **v0.4.0**.
 
 **Verified public endpoint:** `https://openai-mcp-gitee-public.abxup.workers.dev/mcp`  
 [Home](https://openai-mcp-gitee-public.abxup.workers.dev/) · [Privacy](https://openai-mcp-gitee-public.abxup.workers.dev/privacy) · [Terms](https://openai-mcp-gitee-public.abxup.workers.dev/terms) · [Revoke](https://openai-mcp-gitee-public.abxup.workers.dev/revoke)
@@ -16,9 +16,16 @@ The custom domain `https://gitee.mcp.aosa.me/mcp` is deployed but automatic clie
 ## Features
 - Multi-user OAuth 2.1, PKCE S256, CIMD (none/private_key_jwt) and DCR.
 - Provider-encrypted per-grant PATs, authenticated session IDs, per-IP and per-connection approximate rate limits.
-- Read-only default; reviewed writes require opt-in. Unknown tools denied.
+- Dynamic upstream MCP discovery and schema mapping; unknown-risk tools require additional dynamic-write consent. Old grants retain their previous write scope.
 - get_file_content uses authenticated Gitee REST API and a distinct file_content result field; decodes UTF-8 text up to 256 KiB. Binary files, directories, invalid paths and oversized files return errors.
 - Stable profile ID derived from Gitee account ID.
+
+## Dynamic catalog and security
+- Each tools/list retrieves every upstream page (16 pages, 1,024 tools, 4 MiB aggregate; limit failures are explicit), preserving schemas and sanitizing UI metadata. Local extensions override same-name upstream tools. No hard-coded discovery allowlist for full dynamic consent.
+- Each upstream tools/call re-discovers the catalog using the same user's PAT and session; removed tools are denied and risk is re-evaluated. No cross-account catalog cache. Extra upstream request latency is intentional. Explicit upstream read-only hints from the fixed official server and historical reviewed read classifications support read-only mode; hints are advisory, not a substitute for least-privilege PATs.
+- To allow all current and future upstream tools, reconnect and explicitly select both write and dynamic-tool consent. Existing grants do not silently gain this scope. Unknown tools without read-only hints are treated as potentially destructive writes.
+- Upstream tools/list_changed is advertised only if upstream reports support. Existing Streamable HTTP/SSE forwarding retained; resources/prompts are not exposed by this tool-oriented gateway.
+- Local REST adapters remain separately validated. Full dynamic MCP coverage does not mean all REST API operations are implemented. See docs/COVERAGE.md and scripts/audit-coverage.mjs. Refresh ChatGPT's tool catalog after upstream changes.
 
 ## Code repair workflow
 List branches with `list_repo_branches`, create a fix branch with `create_branch`, read files with `get_file_content`, and submit text changes with `commit_file` (one file, blob SHA required for updates) or `commit_files` (one batch commit through Gitee's multi-file endpoint, expected head required). Then compare and open a PR. These writes require prior write opt-in, a suitable PAT, and an explicit non-default target branch. Multi-file head checking is preflight, not an atomic compare-and-swap; supply per-file last commit IDs when available. No automatic write retries. Live write API behavior needs verification on a disposable repository.
