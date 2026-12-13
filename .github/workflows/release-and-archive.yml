@@ -1,0 +1,95 @@
+name: Publish v0.4.0 and archive branches
+on:
+  push:
+    branches: [deploy/public-v0.4.0-final]
+    paths: ['.github/workflows/release-and-archive.yml']
+permissions:
+  contents: write
+  actions: read
+  pull-requests: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify final artifact, public endpoint and audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = sumce/OpenaiMCP-Gitee
+          test "$GITHUB_REF" = refs/heads/deploy/public-v0.4.0-final
+          test "$(git rev-parse HEAD^)" = 139bf2d64ed61fa6b83c3c5cb29f4289c617d7af
+          test "$(git rev-parse origin/main)" = 38b571e72017b2e1a894b32c004c2d70c917e4a0
+          sha256sum -c deployment/sha256.txt
+          origin=https://openai-mcp-gitee-public.abxup.workers.dev
+          curl -fsS --max-time 30 "$origin/health" | grep -F 'OpenaiMCP-Gitee 0.4.0'
+          curl -fsS --max-time 30 "$origin/.well-known/oauth-authorization-server" | jq -e --arg o "$origin" '.issuer == $o and .client_id_metadata_document_supported == true'
+          curl -fsS --max-time 30 "$origin/.well-known/oauth-protected-resource/mcp" | jq -e --arg o "$origin" '.resource == ($o+"/mcp") and (.authorization_servers|index($o)!=null)'
+          gh run download 49125498741 --name gitee-interface-coverage --dir audit-report
+          jq -e '.swagger.version == "5.4.93" and .swagger.operations == 266 and .mcp.upstreamTools == 25 and .mcp.fullConsentTools == 30 and .mcp.unmapped == 0 and .rest["direct adapter"] == 7 and .rest["upstream candidate"] == 26 and .rest["not mapped"] == 233' audit-report/summary.json
+          test "$(wc -l < audit-report/rest-operations.csv)" = 267
+          test "$(wc -l < audit-report/mcp-tools.csv)" = 31
+      - name: Preserve branch history with verified tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh pr list --state open --json number --jq length)" = 0
+          cat > /tmp/branches <<'EOF'
+          deploy/public-v0.4.0 aeb89ce769c784440a6cf0a41b9f50d9f65de9e6
+          feat/v0.4.0-dynamic-catalog aca769f7c8455049487b3826e035cbfa38e9d944
+          fix/v0.4.0-live-annotations 91f0aa4f00a64730f7dcfd7efbf5c891a785109f
+          EOF
+          printf '%s %s\n' deploy/public-v0.4.0-final "$GITHUB_SHA" >> /tmp/branches
+          git tag v0.4.0 38b571e72017b2e1a894b32c004c2d70c917e4a0
+          tags=(refs/tags/v0.4.0)
+          while read -r branch sha; do
+            test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$sha"
+            git tag "archive/$branch" "$sha"
+            tags+=("refs/tags/archive/$branch")
+          done </tmp/branches
+          git push --atomic origin "${tags[@]}"
+      - name: Publish release with complete coverage audit
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/release-notes <<'EOF'
+          ## v0.4.0 — Dynamic MCP gateway
+
+          - Discover all upstream tool pages and preserve tool schemas; revalidate membership and risk before each upstream call.
+          - No static discovery allowlist for full dynamic consent. Existing grant permissions are retained; current/future unknown-risk writes require renewed explicit consent.
+          - Handle Gitee's observed default annotations for historically reviewed read tools. Unknown tools remain conservative write-risk.
+          - Preserve OAuth CIMD/DCR, PKCE, session isolation, revocation, rate limits and local REST adapters.
+          - 30 unit tests, Workers build and OAuth integration tests passed. Final production deployment was verified using real read-only account, repository, compare, file and profile calls.
+          - Live upstream catalog: 25 tools, all mapped (24 forwarded, one file adapter override), plus five local extensions = 30 under full consent.
+          - REST Swagger 5.4.93: 177 paths, 266 operations; 7 direct adapter matches (some partial parameter support), 26 upstream candidates (not confirmed handler coverage), 233 unmapped correspondences. See the attached complete CSV inventory.
+
+          **MCP URL:** https://openai-mcp-gitee-public.abxup.workers.dev/mcp
+
+          Real writes not tested; resources/prompts not exposed. ChatGPT may cache tool lists. The custom domain may still challenge automated clients. No authorization scope is silently expanded.
+
+          Deployment archive: archive/deploy/public-v0.4.0-final.
+          EOF
+          gh release create v0.4.0 --verify-tag --title 'v0.4.0 — Dynamic MCP gateway' --notes-file /tmp/release-notes --latest audit-report/summary.json audit-report/rest-operations.csv audit-report/mcp-tools.csv
+          gh release view v0.4.0 --json tagName,url,isDraft,isPrerelease,assets
+      - name: Delete only verified archived temporary branches
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh pr list --state open --json number --jq length)" = 0
+          leases=()
+          deletes=()
+          while read -r branch sha; do
+            test "$branch" != main
+            test "$(git ls-remote origin "refs/tags/archive/$branch" | cut -f1)" = "$sha"
+            test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$sha"
+            leases+=("--force-with-lease=refs/heads/$branch:$sha")
+            deletes+=(":refs/heads/$branch")
+          done </tmp/branches
+          git push --atomic "${leases[@]}" origin "${deletes[@]}"
+          git ls-remote --heads origin
+          test "$(git ls-remote --heads origin | cut -f2)" = refs/heads/main
+          echo 'PASS: only main remains; all temporary commits archived.'
