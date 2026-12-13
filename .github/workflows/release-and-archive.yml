@@ -1,0 +1,83 @@
+name: Publish v0.5.0 and archive branches
+on:
+  push:
+    branches: [deploy/public-v0.5.0]
+    paths: ['.github/workflows/release-and-archive.yml']
+permissions:
+  contents: write
+  actions: read
+  pull-requests: read
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify artifact, live web pages and OAuth discovery
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = sumce/OpenaiMCP-Gitee
+          test "$(git rev-parse HEAD^)" = 55d67e2af69fa055a93f36724cb4cd983f4275a6
+          test "$(git rev-parse origin/main)" = 866d48785177b5ffb303875ba9d782f84537b779
+          sha256sum -c deployment/sha256.txt
+          origin=https://openai-mcp-gitee-public.abxup.workers.dev
+          curl -fsS --max-time 30 "$origin/health" | grep -F 'OpenaiMCP-Gitee 0.5.0'
+          curl -fsS --max-time 30 "$origin/.well-known/oauth-authorization-server" | jq -e --arg o "$origin" '.issuer == $o and .client_id_metadata_document_supported == true'
+          curl -fsS --max-time 30 "$origin/.well-known/oauth-protected-resource/mcp" | jq -e --arg o "$origin" '.resource == ($o+"/mcp") and (.authorization_servers|index($o)!=null)'
+          for path in / /privacy /terms /revoke; do
+            curl -fsS --max-time 30 "$origin$path?lang=zh&theme=dark" -o /tmp/web.html
+            grep -q 'lang="zh-CN" data-theme="dark"' /tmp/web.html
+            curl -fsS --max-time 30 "$origin$path?lang=en&theme=light" -o /tmp/web.html
+            grep -q 'lang="en" data-theme="light"' /tmp/web.html
+          done
+          gh run download 49126838888 --name web-ui-screenshots --dir ui-screenshots
+          test "$(find ui-screenshots -name '*.png' | wc -l)" = 8
+          zip -j ui-screenshots.zip ui-screenshots/*.png
+          gh run view 49127083533 --json conclusion --jq .conclusion | grep -x success
+      - name: Preserve verified source and deployment history
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh pr list --state open --json number --jq length)" = 0
+          test "$(git ls-remote origin refs/heads/feat/v0.5.0-design-system | cut -f1)" = d546b1505f8774aa0db028eec460f27b26dd6399
+          git tag v0.5.0 866d48785177b5ffb303875ba9d782f84537b779
+          git tag archive/feat/v0.5.0-design-system d546b1505f8774aa0db028eec460f27b26dd6399
+          git tag archive/deploy/public-v0.5.0 "$GITHUB_SHA"
+          git push --atomic origin refs/tags/v0.5.0 refs/tags/archive/feat/v0.5.0-design-system refs/tags/archive/deploy/public-v0.5.0
+      - name: Publish release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/release-notes <<'EOF'
+          ## v0.5.0 — Web design system and accessibility
+
+          - Rebuilt every standalone web page and OAuth consent surface with shared design tokens, system fonts, responsive layout, Chinese/English localization and system/light/dark appearance.
+          - Accessible native form controls, focus states, landmarks, error recovery, independent UNSIAO branding and no external UI resources or tracking scripts.
+          - Existing OAuth CIMD/DCR, PKCE, browser-bound consent, callback security policy, grant storage and dynamic MCP mapping remain intact.
+          - 33 unit tests, Workers build and OAuth runtime tests passed; 56 Chromium layout/theme/language/page combinations passed automated axe checks. Live mobile browser authorization and callback passed using a synthetic PAT; actual Gitee account, repository and file reads passed after deployment.
+          - Both Workers updated. Public health, discovery and web pages verified. Eight CI screenshots attached (synthetic credentials only).
+
+          Public website: https://openai-mcp-gitee-public.abxup.workers.dev/
+          MCP: https://openai-mcp-gitee-public.abxup.workers.dev/mcp
+
+          Independent OpenAI-inspired standalone UI, not an official sign-in page or in-chat Apps SDK widget. Automated checks do not certify full WCAG conformance. Real write operations not tested; the custom domain may still challenge automated clients. Choose language/theme before entering credentials because preferences reload the page.
+
+          Deployment archive: archive/deploy/public-v0.5.0.
+          EOF
+          gh release create v0.5.0 --verify-tag --title 'v0.5.0 — Web design system and accessibility' --notes-file /tmp/release-notes --latest ui-screenshots.zip
+          gh release view v0.5.0 --json tagName,url,isDraft,isPrerelease,assets
+      - name: Archive temporary branches
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh pr list --state open --json number --jq length)" = 0
+          test "$(git ls-remote origin refs/tags/archive/feat/v0.5.0-design-system | cut -f1)" = d546b1505f8774aa0db028eec460f27b26dd6399
+          test "$(git ls-remote origin refs/tags/archive/deploy/public-v0.5.0 | cut -f1)" = "$GITHUB_SHA"
+          git push --atomic --force-with-lease=refs/heads/feat/v0.5.0-design-system:d546b1505f8774aa0db028eec460f27b26dd6399 "--force-with-lease=refs/heads/deploy/public-v0.5.0:$GITHUB_SHA" origin :refs/heads/feat/v0.5.0-design-system :refs/heads/deploy/public-v0.5.0
+          git ls-remote --heads origin
+          test "$(git ls-remote --heads origin | cut -f2)" = refs/heads/main
+          echo 'PASS: only main remains; archived branch history retained.'
