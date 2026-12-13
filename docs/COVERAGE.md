@@ -10,11 +10,11 @@ Audit date: 2026-12-13. Sources:
 
 The live upstream catalog contains 25 tool names. With full dynamic-write consent, all 25 names are mapped: 24 forwarded dynamically; get_file_content intentionally replaced with the compatible UTF-8 REST adapter. Five additional local tools bring the complete catalog to 30: gateway_get_profile, list_repo_branches, create_branch, commit_file and commit_files. Read-only and legacy write grants see policy-filtered subsets. This is catalog coverage, not proof that every tool operation succeeds.
 
-The historical risk classifications in catalog.mjs are not a discovery whitelist. They preserve the legacy consent boundary and classify unannotated historical read tools. Unrecognized and potentially mutating tools require explicit dynamic-write consent. The PAT must independently authorize the operation. Upstream hints are advisory, and only the fixed official endpoint is consulted.
+The historical risk classifications in catalog.mjs are not a discovery whitelist. They preserve the legacy consent boundary and classify unannotated historical read tools. A live metadata check found every one of the 25 tools emitted the identical default risk tuple (readOnlyHint=false, destructiveHint=true, idempotentHint=false, openWorldHint=true). For only this exact default tuple or missing risk hints, historical reviewed reads retain their classification; unknown tools remain write-risk. Unrecognized and potentially mutating tools require explicit dynamic-write consent. The PAT must independently authorize the operation. Upstream hints are advisory, and only the fixed official endpoint is consulted.
 
 ## REST inventory
 
-The first live Swagger audit found version 5.4.93, 177 paths and 266 HTTP operations. One MCP tool can represent several REST operations, and some MCP tools use services outside the published REST definition.
+The live Swagger audit found version 5.4.93, 177 paths and 266 HTTP operations: 7 direct adapter matches, 26 candidate upstream correspondences, and 233 operations without a mapped correspondence. One MCP tool can represent several REST operations, and some MCP tools use services outside the published REST definition.
 
 The audit categorizes EVERY documented HTTP method/path pair:
 - Direct adapter: an explicit local tool calls this endpoint; may support only some parameters or modes (file reads are single UTF-8 text files, not directory listing).

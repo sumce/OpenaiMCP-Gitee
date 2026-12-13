@@ -11,7 +11,8 @@ test("CIMD allowlist rejects arbitrary fetch targets",()=>{
 });
 test("dynamic catalog and legacy grant policy",()=>{
   const tool=(name,annotations)=>({name,description:"x",inputSchema:{type:"object"},annotations,_meta:{"openai/profile":true}});
-  const input=[tool("list_user_repos"),tool("merge_pull",{readOnlyHint:true}),tool("future_unknown"),tool("future_read",{readOnlyHint:true}),tool(PROFILE),tool("list_user_repos")];
+  const defaults={readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true};
+  const input=[tool("list_user_repos",defaults),tool("merge_pull",{readOnlyHint:true}),tool("future_unknown"),tool("future_read",{readOnlyHint:true}),tool(PROFILE),tool("list_user_repos")];
   const list=governedTools(input,{});assert.deepEqual(list.map(t=>t.name),["list_user_repos","future_read","get_file_content",PROFILE,"list_repo_branches"]);
   assert.equal(list[0]._meta["openai/profile"],undefined);assert.equal(list[3]._meta["openai/profile"],true);
   const legacy=governedTools(input,{allowWrite:true});assert.equal(legacy[1].annotations.destructiveHint,true);
@@ -19,6 +20,9 @@ test("dynamic catalog and legacy grant policy",()=>{
   const full=governedTools(input,{allowWrite:true,dynamicWrite:true});
   assert.equal(full.find(t=>t.name==="future_unknown").annotations.destructiveHint,true);
   assert.equal(upstreamAllowed(undefined,{allowWrite:true,dynamicWrite:true}),false);
+  assert.equal(upstreamAllowed(tool("get_user_info",defaults),{}),true);
+  assert.equal(upstreamAllowed(tool("future_unknown",defaults),{}),false);
+  assert.equal(upstreamAllowed(tool("get_user_info",{readOnlyHint:false,destructiveHint:true,idempotentHint:true,openWorldHint:true}),{}),false);
   assert.equal(upstreamAllowed(tool("future_conflict",{readOnlyHint:true,destructiveHint:true}),{}),false);
 });
 test("stable profile uses authenticated numeric ID, not PAT or display name",async()=>{
