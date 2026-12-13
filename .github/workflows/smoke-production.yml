@@ -1,0 +1,26 @@
+name: Public endpoint smoke test
+on:
+  push:
+    branches: [deploy/public-v0.2.0]
+    paths: ['.github/workflows/smoke-production.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check live HTTPS, discovery, challenge and public pages
+        shell: bash
+        run: |
+          set -euo pipefail
+          origin=https://gitee.mcp.aosa.me
+          curl --fail --show-error --silent --max-time 30 "$origin/health" | grep -F 'OpenaiMCP-Gitee 0.2.0'
+          curl --fail --show-error --silent --max-time 30 "$origin/.well-known/oauth-authorization-server" | jq -e --arg o "$origin" '.issuer == $o and .registration_endpoint == ($o+"/oauth/register") and (.code_challenge_methods_supported|index("S256")!=null)'
+          curl --fail --show-error --silent --max-time 30 "$origin/.well-known/oauth-protected-resource/mcp" | jq -e --arg o "$origin" '.resource == ($o+"/mcp") and (.authorization_servers|index($o)!=null)'
+          code=$(curl --show-error --silent --max-time 30 -D headers.txt -o response.txt -w '%{http_code}' "$origin/mcp")
+          test "$code" = 401
+          grep -i 'www-authenticate:.*resource_metadata' headers.txt
+          for path in / /privacy /terms /revoke; do
+            curl --fail --show-error --silent --max-time 30 "$origin$path" -o /dev/null
+          done
+          echo 'PASS: public HTTPS, health, OAuth discovery, authentication challenge and public pages'
