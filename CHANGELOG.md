@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.4.0
+- Dynamic paginated upstream discovery, per-call membership and risk enforcement, explicit future-tool consent, and coverage auditing. Existing grant scope retained.
+
+
 ## 0.3.3
 - Add list_repo_branches, create_branch, commit_file and commit_files with explicit write authorization, non-default branch checks and validated paths.
 

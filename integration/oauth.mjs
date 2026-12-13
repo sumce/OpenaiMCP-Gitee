@@ -17,6 +17,19 @@ fetchMock.get("https://chatgpt.com").intercept({method:"GET",path:"/oauth/jwks.j
 fetchMock.get("https://chatgpt.com").intercept({method:"GET",path:"/oauth/client.json"}).reply(200,JSON.stringify({client_id:cimd,client_name:"ChatGPT test",redirect_uris:[callback],grant_types:["authorization_code","refresh_token"],response_types:["code"],token_endpoint_auth_method:"private_key_jwt",token_endpoint_auth_methods_supported:["none","private_key_jwt"],token_endpoint_auth_signing_alg:"RS256",jwks_uri:"https://chatgpt.com/oauth/jwks.json"}),{headers:{"content-type":"application/json"}}).persist();
 const mf=new Miniflare({
   modules:[{type:"ESModule",path:"wrapper.mjs",contents:`import worker from "./bundle.mjs";
+const realFetch=globalThis.fetch;
+globalThis.fetch=async (url,init)=>{
+  if(url==="https://api.gitee.com/mcp"&&init?.method==="POST"&&init.body){
+    const m=JSON.parse(new TextDecoder().decode(init.body));
+    if(m.method==="tools/list"&&typeof m.id==="string"){
+      const h=new Headers(init.headers);
+      if(!["test_pat_for_account_a","test_pat_for_account_b","test_pat_for_account_c"].some(p=>h.get("authorization")==="Bearer "+p))throw new Error("Invalid mock authorization");
+      const tool=(name,annotations)=>({name,description:"test "+name,inputSchema:{type:"object",properties:{}},...(annotations?{annotations}:{})});
+      return Response.json({jsonrpc:"2.0",id:m.id,result:{tools:[tool("list_user_repos"),tool("create_issue"),tool("future_tool"),tool("future_read",{readOnlyHint:true})]}});
+    }
+  }
+  return realFetch(url,init);
+};
 export default {fetch(request,env,ctx){const allow={limit:async()=>({success:true})};return worker.fetch(request,{...env,AUTH_LIMIT:allow,MCP_LIMIT:allow},ctx);}};`},
     {type:"ESModule",path:"bundle.mjs",contents:bundle}],
   compatibilityDate:"2026-08-06",compatibilityFlags:["global_fetch_strictly_public"],
@@ -27,7 +40,7 @@ async function expect(res,status){assert.equal(res.status,status,`HTTP ${res.sta
 async function register(redirect=callback){
   return call("/oauth/register",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({client_name:"ChatGPT test",redirect_uris:[redirect],grant_types:["authorization_code","refresh_token"],response_types:["code"],token_endpoint_auth_method:"none"})});
 }
-async function authorize(pat,useCimd=false,write=false,signed=false){
+async function authorize(pat,useCimd=false,write=false,signed=false,dynamic=false){
   const client=useCimd?{client_id:cimd}:await (await expect(await register(),201)).json();
   const verifier=randomBytes(32).toString("base64url");
   const challenge=createHash("sha256").update(verifier).digest("base64url");
@@ -40,7 +53,7 @@ async function authorize(pat,useCimd=false,write=false,signed=false){
   const handle=html.match(/name="handle" value="([^"]+)"/)?.[1];
   const recovery=html.match(/name="recovery" value="([a-f0-9]{64})"/)?.[1];
   assert.ok(handle&&recovery&&cookie,"Consent must be bound to browser");
-  const form=new URLSearchParams({handle,recovery,pat,accept:"yes",decision:"approve",...(write?{write:"yes"}:{})});
+  const form=new URLSearchParams({handle,recovery,pat,accept:"yes",decision:"approve",...(write?{write:"yes"}:{}),...(dynamic?{dynamic_write:"yes"}:{})});
   const headers={"content-type":"application/x-www-form-urlencoded",origin,cookie};
   const bad=await expect(await call("/authorize",{method:"POST",headers:{...headers,origin:"null"},body:form.toString()}),403);
   assert.match(await bad.text(),/AUTH_ORIGIN/);
@@ -68,7 +81,7 @@ try{
   assert.match(unauthorized.headers.get("www-authenticate")||"",/resource_metadata/);
   await expect(await register("https://chatgpt.com.evil.example/connector_platform_oauth_redirect"),400);
   const a=await authorize("test_pat_for_account_a"), b=await authorize("test_pat_for_account_b",true,true);
-  const c=await authorize("test_pat_for_account_c",true,false,true);
+  const c=await authorize("test_pat_for_account_c",true,true,true,true);
   assert.notEqual(c.access,b.access);assert.notEqual(a.access,b.access);
   const send=(access,session,msg={jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"list_user_repos",arguments:{}}})=>call("/mcp",{method:"POST",headers:{authorization:"Bearer "+access,"content-type":"application/json",accept:"application/json, text/event-stream",...(session?{"mcp-session-id":session}:{})},body:JSON.stringify(msg)});
   upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_a"}}).reply(200,'{"owner":"A"}',{headers:{"content-type":"application/json","mcp-session-id":"session-a"}});
@@ -96,6 +109,11 @@ try{
   const read=(await (await expect(await send(a.access,null,fileReq),200)).json()).result;
   assert.equal(read.structuredContent.file_content,sample);assert.equal(read.content[0].text,sample);
   await expect(await send(b.access,session,fileReq),404);
+  const future={jsonrpc:"2.0",id:99,method:"tools/call",params:{name:"future_tool",arguments:{}}};
+  assert.equal((await (await expect(await send(a.access,null,future),200)).json()).error.code,-32602);
+  assert.equal((await (await expect(await send(b.access,null,future),200)).json()).error.code,-32602);
+  upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_c"}}).reply(200,'{"future":true}',{headers:{"content-type":"application/json"}});
+  assert.deepEqual(await (await expect(await send(c.access,null,future),200)).json(),{future:true});
   const branchReq={jsonrpc:"2.0",id:6,method:"tools/call",params:{name:"create_branch",arguments:{owner:"alice",repo:"test",branch_name:"fix/bug",refs:"main"}}};
   assert.equal((await (await expect(await send(a.access,null,branchReq),200)).json()).error.code,-32602);
   accounts.intercept({method:"POST",path:"/api/v5/repos/alice/test/branches",headers:{authorization:"Bearer test_pat_for_account_b"}}).reply(201,JSON.stringify({name:"fix/bug",commit:{sha:"a".repeat(40)}}),{headers:{"content-type":"application/json"}});
