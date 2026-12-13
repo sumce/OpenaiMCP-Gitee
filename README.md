@@ -11,7 +11,7 @@ ChatGPT → OAuth 2.1 / PKCE → Cloudflare Worker → Bearer PAT → https://ap
 需要 Node.js 22.18+、Cloudflare 账号及 Gitee PAT。先给 PAT 最少权限，建议首先仅授权读取操作。不要将真实 PAT 或授权口令写入仓库、聊天、URL 或日志。
 
 1. 克隆本仓库，运行 `npm install`、`npm test`、`npm run build`。
-2. 运行 `npx cf login` 登录 Cloudflare（可先用 `npx cf --help` 查看 CLI）。复制 `.dev.vars.example` 为 `.dev.vars`，填写：
+2. 运行 `npx cf auth login` 登录 Cloudflare（可先用 `npx cf --help` 查看 CLI）。复制 `.dev.vars.example` 为 `.dev.vars`，填写：
    - `PUBLIC_ORIGIN`：Worker 的完整 HTTPS origin，例如 https://openai-mcp-gitee.YOUR-SUBDOMAIN.workers.dev，不带 /mcp 或尾部斜线。
    - `CHATGPT_REDIRECT_URI`：ChatGPT 管理页面显示的**准确**回调 URI；初次使用可先设置 https://chatgpt.com/connector_platform_oauth_redirect 。
    - `GITEE_PAT`：Gitee 私人访问令牌。
