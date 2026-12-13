@@ -1,0 +1,35 @@
+name: v0.3.0 public endpoint smoke test
+on:
+  push:
+    branches: [deploy/public-v0.3.0]
+    paths: ['.github/workflows/smoke-production.yml']
+permissions:
+  contents: read
+jobs:
+  smoke:
+    strategy:
+      fail-fast: false
+      matrix:
+        origin: ['https://gitee.mcp.aosa.me','https://openai-mcp-gitee-public.abxup.workers.dev']
+    runs-on: ubuntu-latest
+    steps:
+      - name: Verify public health and OAuth contract
+        shell: bash
+        env:
+          ORIGIN: ${{ matrix.origin }}
+        run: |
+          set -euo pipefail
+          echo "Testing $ORIGIN"
+          curl -sS --max-time 30 -D health-headers.txt -o health.txt "$ORIGIN/health"
+          head -n 1 health-headers.txt
+          grep -i '^cf-mitigated:' health-headers.txt || true
+          head -c 300 health.txt; echo
+          grep -F 'OpenaiMCP-Gitee 0.3.0' health.txt
+          curl -fsS --max-time 30 "$ORIGIN/.well-known/oauth-authorization-server" | tee oauth.json | jq -e --arg o "$ORIGIN" '.issuer == $o and .client_id_metadata_document_supported == true and .authorization_response_iss_parameter_supported == true and .registration_endpoint == ($o+"/oauth/register") and (.token_endpoint_auth_methods_supported|index("private_key_jwt")!=null) and (.token_endpoint_auth_methods_supported|index("none")!=null) and (.code_challenge_methods_supported|index("S256")!=null)'
+          curl -fsS --max-time 30 "$ORIGIN/.well-known/oauth-protected-resource/mcp" | jq -e --arg o "$ORIGIN" '.resource == ($o+"/mcp") and (.authorization_servers|index($o)!=null)'
+          code=$(curl -sS --max-time 30 -D headers.txt -o response.txt -w '%{http_code}' "$ORIGIN/mcp")
+          echo "Unauthenticated MCP status: $code"
+          test "$code" = 401
+          grep -i 'www-authenticate:.*resource_metadata' headers.txt
+          for path in / /privacy /terms /revoke; do curl -fsS --max-time 30 "$ORIGIN$path" -o /dev/null; done
+          echo 'PASS: public HTTPS, health, CIMD + DCR metadata, MCP challenge and public pages'
