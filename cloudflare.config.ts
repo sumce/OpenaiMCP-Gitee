@@ -5,14 +5,11 @@ export default defineConfig({
     name: "openai-mcp-gitee",
     entrypoint: "./src/index.mjs",
     compatibilityDate: "2026-12-09",
-    workersDev: true,
+    workersDev: false,
     previewUrls: false,
     env: {
       OAUTH_KV: bindings.kv(),
-      GITEE_PAT: bindings.secret(),
-      OWNER_SECRET: bindings.secret(),
       PUBLIC_ORIGIN: bindings.secret(),
-      CHATGPT_REDIRECT_URI: bindings.secret(),
     },
   },
 });
