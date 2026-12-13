@@ -1,0 +1,104 @@
+name: Publish release and archive completed branches
+on:
+  push:
+    branches: [deploy/public-v0.3.2]
+    paths: ['.github/workflows/release-and-archive.yml']
+permissions:
+  contents: write
+jobs:
+  archive:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify repository and release artifact
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = sumce/OpenaiMCP-Gitee
+          test "$GITHUB_REF" = refs/heads/deploy/public-v0.3.2
+          test "$(git rev-parse HEAD^)" = 9d852c688fdd07a37ce78a089d626b8c7658678c
+          test "$(git rev-parse origin/main)" = bbed7711cd2b6965f7f6424128c032e6cd2f3ed9
+          test -s deployment/index.js
+          sha256sum -c deployment/sha256.txt
+          test "$(gh pr list --state open --json number --jq 'length')" = 0
+      - name: Preserve all historical commits and deployment artifacts as tags
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config user.name 'github-actions[bot]'
+          git config user.email '41898282+github-actions[bot]@users.noreply.github.com'
+          cat > /tmp/versions <<'EOF'
+          v0.1.0 2b40eff21959b7026e0169e1718c3c10a6348812
+          v0.2.0 3373563c1b58cb4e8aa402343f1dbffd4ca6fa88
+          v0.3.0 1ae28a1f657b59fbbc2b78061782d15b9f777048
+          v0.3.1 e7061cf01680601edf14b9f1fa93fab293939538
+          v0.3.2 bbed7711cd2b6965f7f6424128c032e6cd2f3ed9
+          EOF
+          cat > /tmp/branches <<'EOF'
+          deploy/cloudflare-bundle 52c97235489bad960b02ff6de761a04eda7e42d3
+          deploy/public-v0.2.0 ee3f5d25c2eb7c7e5b6ed27c437589b0534cc7e8
+          deploy/public-v0.3.0 e26f06bad65e5c096851027da4d26c8abd884413
+          deploy/public-v0.3.1 0b9c41929f08d8c77df0571c8889ffc016645c72
+          feat/oauth-mcp-gateway 0ccf698411a9e80b43a71717cb3444d8300e4d1c
+          feat/public-multi-user 38f340b03496358de079983d794d8e7bd8795e89
+          feat/v0.3.0-openai-compatibility 8e8eef64ef0614be33a61c2bcd97fe61e4d9af4b
+          fix/browser-oauth-v0.3.1 6fb58ef768502959c5edf05bdfeb77019e2c55f0
+          fix/v0.3.2-file-content 8c63545f0179f8d4206472d7e73d39f37d9fc430
+          EOF
+          printf '%s %s\n' deploy/public-v0.3.2 "$GITHUB_SHA" >> /tmp/branches
+          while read -r branch sha; do
+            test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$sha"
+            printf 'archive/%s %s\n' "$branch" "$sha" >> /tmp/versions
+          done </tmp/branches
+          while read -r tag sha; do
+            git cat-file -e "$sha^{commit}"
+            old=$(git ls-remote origin "refs/tags/$tag" | cut -f1)
+            if [ -n "$old" ]; then test "$old" = "$sha"; else git tag "$tag" "$sha"; git push origin "refs/tags/$tag"; fi
+            test "$(git ls-remote origin "refs/tags/$tag" | cut -f1)" = "$sha"
+          done </tmp/versions
+          echo "All 15 version and archive tags verified."
+      - name: Publish GitHub release
+        shell: bash
+        run: |
+          set -euo pipefail
+          cat > /tmp/release-notes <<'EOF'
+          ## v0.3.2 — File reading and maintenance
+
+          - Fixed empty file-read results with a dedicated authenticated Gitee REST adapter, Base64 decoding and explicit UTF-8 text/structured content.
+          - Enforced file path and size validation; binary files and directories return clear errors.
+          - Preserved OAuth CIMD/DCR, PKCE, account isolation and read-only-by-default policy.
+          - Added MIT license, security policy and updated connection documentation.
+          - 22 unit tests and Workers runtime integration tests passed. Both production deployments succeeded. Real Gitee README reads confirmed the file fix.
+
+          **MCP endpoint:** https://openai-mcp-gitee-public.abxup.workers.dev/mcp
+
+          **Deployment archive:** https://github.com/sumce/OpenaiMCP-Gitee/tree/archive/deploy/public-v0.3.2/deployment
+
+          Historical branches are preserved as archive tags. Real write operations have not been tested; the custom domain still may challenge automated clients.
+          EOF
+          if ! gh release view v0.3.2 >/dev/null 2>&1; then
+            gh release create v0.3.2 --verify-tag --title 'v0.3.2 — File reading and maintenance' --notes-file /tmp/release-notes --latest
+          fi
+          gh release view v0.3.2 --json tagName,url,isDraft,isPrerelease
+      - name: Delete only verified archived temporary branches
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh pr list --state open --json number --jq 'length')" = 0
+          leases=()
+          deletes=()
+          while read -r branch sha; do
+            test "$branch" != main
+            test "$(git ls-remote origin "refs/tags/archive/$branch" | cut -f1)" = "$sha"
+            test "$(git ls-remote origin "refs/heads/$branch" | cut -f1)" = "$sha"
+            leases+=("--force-with-lease=refs/heads/$branch:$sha")
+            deletes+=(":refs/heads/$branch")
+          done </tmp/branches
+          git push --atomic "${leases[@]}" origin "${deletes[@]}"
+          git ls-remote --heads origin
+          test "$(git ls-remote --heads origin | cut -f2)" = refs/heads/main
+          echo 'PASS: only main remains; all archived branch commits retained.'
