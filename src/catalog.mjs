@@ -11,7 +11,7 @@ export function classify(t){
   const a=object(t.annotations)?t.annotations:{};
   // Explicit mutation, contradictory hints, and historically mutating operations override read hints.
   const read=!legacyWrite.has(t.name)&&a.destructiveHint!==true&&a.readOnlyHint!==false&&(a.readOnlyHint===true||a.readOnlyHint===undefined&&legacyRead.has(t.name));
-  return {readOnlyHint:read,destructiveHint:!read&&(a.destructiveHint!==false||legacyWrite.has(t.name)&&!additive.has(t.name))&&!(additive.has(t.name)&&a.destructiveHint!==true),openWorldHint:true,idempotentHint:read||a.idempotentHint===true};
+  return {readOnlyHint:read,destructiveHint:!read&&(!additive.has(t.name)||a.destructiveHint===true),openWorldHint:true,idempotentHint:read};
 }
 export function upstreamAllowed(t,grant){
   return validTool(t)&&(classify(t).readOnlyHint||grant?.allowWrite===true&&(grant.dynamicWrite===true||legacyWrite.has(t.name)));
