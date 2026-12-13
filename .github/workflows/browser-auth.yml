@@ -1,0 +1,59 @@
+name: Browser OAuth regression
+on:
+  push:
+    branches: [deploy/public-v0.3.1]
+    paths: ['.github/workflows/browser-auth.yml']
+permissions:
+  contents: read
+jobs:
+  browser:
+    runs-on: ubuntu-24.04
+    steps:
+      - name: Install browser test dependencies
+        run: |
+          npm install playwright@1.56.1 --no-save
+          npx playwright install chromium
+      - name: Test real browser authorization
+        env:
+          ORIGIN: https://openai-mcp-gitee-public.abxup.workers.dev
+        run: |
+          cat > browser-auth.mjs <<'JS'
+          import { chromium } from 'playwright';
+          import assert from 'node:assert/strict';
+          const origin=process.env.ORIGIN;
+          const callback='https://chatgpt.com/connector_platform_oauth_redirect';
+          const params=new URLSearchParams({response_type:'code',client_id:'https://chatgpt.com/oauth/client.json',redirect_uri:callback,scope:'mcp:access',state:'browser-regression',code_challenge:'E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM',code_challenge_method:'S256',resource:origin+'/mcp'});
+          const browser=await chromium.launch({headless:true,args:['--no-sandbox']});
+          let recovery;
+          try {
+            const page=await browser.newPage();
+            let callbackURL;
+            // Do not send synthetic authorization code to ChatGPT.
+            await page.route('https://chatgpt.com/connector_platform_oauth_redirect**',async route=>{
+              callbackURL=route.request().url();
+              await route.fulfill({status:200,contentType:'text/plain',body:'Callback captured locally'});
+            });
+            const first=await page.goto(origin+'/authorize?'+params);
+            assert.equal(first.status(),200);
+            console.log('Referrer policy:',first.headers()['referrer-policy']);
+            recovery=await page.locator('input[name=recovery]').inputValue();
+            await page.locator('input[name=pat]').fill('diagnostic_placeholder_not_real');
+            await page.locator('input[name=accept]').check();
+            const posted=page.waitForResponse(r=>r.url()===origin+'/authorize'&&r.request().method()==='POST');
+            await page.locator('button[value=approve]').click();
+            const response=await posted;
+            console.log('Browser Origin:',(await response.request().allHeaders()).origin,'POST status:',response.status());
+            assert.equal(response.status(),302,'Browser authorization form must return 302');
+            await page.waitForURL('https://chatgpt.com/connector_platform_oauth_redirect**',{timeout:15000});
+            assert.ok(callbackURL,'OAuth redirect must be permitted by CSP');
+            const parsed=new URL(callbackURL);
+            assert.equal(parsed.searchParams.get('state'),'browser-regression');
+            assert.equal(parsed.searchParams.get('iss'),origin);
+            assert.ok(parsed.searchParams.has('code'));
+            console.log('PASS: real browser form and callback, no real Gitee credentials');
+          } finally {
+            if(recovery) await fetch(origin+'/revoke',{method:'POST',headers:{origin,'content-type':'application/x-www-form-urlencoded'},body:new URLSearchParams({code:recovery})}).catch(()=>{});
+            await browser.close();
+          }
+          JS
+          node browser-auth.mjs
