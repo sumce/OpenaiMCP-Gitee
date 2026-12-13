@@ -1,6 +1,6 @@
 # OpenaiMCP-Gitee
 
-Unofficial, open-source Gitee MCP gateway for ChatGPT. Current release: **v0.3.2**.
+Unofficial, open-source Gitee MCP gateway for ChatGPT. Current release: **v0.3.3**.
 
 **Verified public endpoint:** `https://openai-mcp-gitee-public.abxup.workers.dev/mcp`  
 [Home](https://openai-mcp-gitee-public.abxup.workers.dev/) · [Privacy](https://openai-mcp-gitee-public.abxup.workers.dev/privacy) · [Terms](https://openai-mcp-gitee-public.abxup.workers.dev/terms) · [Revoke](https://openai-mcp-gitee-public.abxup.workers.dev/revoke)
@@ -19,6 +19,9 @@ The custom domain `https://gitee.mcp.aosa.me/mcp` is deployed but automatic clie
 - Read-only default; reviewed writes require opt-in. Unknown tools denied.
 - get_file_content uses authenticated Gitee REST API and a distinct file_content result field; decodes UTF-8 text up to 256 KiB. Binary files, directories, invalid paths and oversized files return errors.
 - Stable profile ID derived from Gitee account ID.
+
+## Code repair workflow
+List branches with `list_repo_branches`, create a fix branch with `create_branch`, read files with `get_file_content`, and submit text changes with `commit_file` (one file, blob SHA required for updates) or `commit_files` (one batch commit through Gitee's multi-file endpoint, expected head required). Then compare and open a PR. These writes require prior write opt-in, a suitable PAT, and an explicit non-default target branch. Multi-file head checking is preflight, not an atomic compare-and-swap; supply per-file last commit IDs when available. No automatic write retries. Live write API behavior needs verification on a disposable repository.
 
 ## Development
 Node >=22.18; npm install, npm test, npm run build, npm run test:integration. Configure PUBLIC_ORIGIN, OAUTH_KV, AUTH_LIMIT and MCP_LIMIT using cloudflare.config.ts. Use a separate KV per origin; disable request-body logging and preview URLs. Enable global_fetch_strictly_public. Review infrastructure cost and abuse protections before running a public service. Existing authorization storage should be preserved when updating the same origin.

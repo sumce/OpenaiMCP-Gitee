@@ -1,5 +1,6 @@
 import {boundedBody,digest,reply,SCOPE} from "./core.mjs";
 import {FILE_TOOL,fileTool,readFileContent,fileURL} from "./file.mjs";
+import {repoTools,repoToolNames,isRepoRead,validateRepoCall,executeRepoCall} from "./repo-write.mjs";
 import {activeGrant,forwardGrant,openSession} from "./grant.mjs";
 const READ=new Set("list_user_repos get_file_content list_releases search_open_source_repositories search_files_by_content compare_branches_tags list_repo_pulls get_pull_detail get_diff_files list_comments get_repo_issue_detail list_repo_issues get_user_info search_users list_user_notifications".split(" "));
 const WRITE=new Set("create_repo fork_repository create_release merge_pull create_pull update_pull manage_pull_review create_comment create_issue update_issue".split(" "));
@@ -8,17 +9,17 @@ export const PROFILE="gateway_get_profile";
 const object=x=>x!==null&&typeof x==="object"&&!Array.isArray(x);
 const auth=[{type:"oauth2",scopes:[SCOPE]}];
 export const profileTool={name:PROFILE,description:"Return the current authenticated Gitee account. No account selector is accepted.",inputSchema:{type:"object",properties:{},additionalProperties:false},outputSchema:{type:"object",properties:{id:{type:"string",minLength:1,pattern:"\\S"},name:{type:"string"},nickname:{type:"string"}},required:["id"],additionalProperties:false},annotations:{readOnlyHint:true,destructiveHint:false,openWorldHint:false,idempotentHint:true},securitySchemes:auth,_meta:{"openai/profile":true,securitySchemes:auth}};
-export function allowedTool(name,grant){return name===PROFILE||READ.has(name)||(grant?.allowWrite===true&&WRITE.has(name));}
+export function allowedTool(name,grant){return name===PROFILE||READ.has(name)||isRepoRead(name)||(repoToolNames.has(name)&&grant?.allowWrite===true)||(grant?.allowWrite===true&&WRITE.has(name));}
 export function governedTools(tools,grant,includeProfile=true){
   if(!Array.isArray(tools))throw Error("invalid tools");
   const seen=new Set();const safe=[];
   for(const t of tools){
-    if(!object(t)||t.name===PROFILE||t.name===FILE_TOOL||!allowedTool(t.name,grant)||seen.has(t.name)||typeof t.description!=="string"||!object(t.inputSchema)||t.inputSchema.type!=="object")continue;
+    if(!object(t)||t.name===PROFILE||t.name===FILE_TOOL||repoToolNames.has(t.name)||!allowedTool(t.name,grant)||seen.has(t.name)||typeof t.description!=="string"||!object(t.inputSchema)||t.inputSchema.type!=="object")continue;
     seen.add(t.name);
     const read=READ.has(t.name);
     safe.push({name:t.name,description:t.description,inputSchema:t.inputSchema,...(object(t.outputSchema)&&t.outputSchema.type==="object"?{outputSchema:t.outputSchema}:{}),annotations:{readOnlyHint:read,destructiveHint:!read&&!ADDITIVE.has(t.name),openWorldHint:true,idempotentHint:read},securitySchemes:auth,_meta:{securitySchemes:auth}});
   }
-  if(includeProfile)safe.push(fileTool,profileTool);
+  if(includeProfile)safe.push(fileTool,profileTool,...repoTools.filter(t=>allowedTool(t.name,grant)));
   return safe;
 }
 function rpc(id,result,error,headers={}){
@@ -75,6 +76,13 @@ export async function governedMcp(request,grant,kv,origin,fetcher=fetch){
   if(m.method==="tools/call"){
     const args=m.params?.arguments??{};
     if(!Object.hasOwn(m,"id")||!object(m.params)||!object(args)||!allowedTool(m.params.name,grant))return rpcError(m.id,-32602,"Tool unavailable or not authorized");
+    if(repoToolNames.has(m.params.name)){
+      try{validateRepoCall(m.params.name,args);}catch{return rpcError(m.id,-32602,"Invalid repository arguments");}
+      const session=request.headers.get("mcp-session-id");
+      if(session!==null){try{await openSession(session,grant.sessionKey);}catch{return reply(404,"Unknown MCP session");}}
+      try{const data=await executeRepoCall(m.params.name,args,grant.pat,fetcher);return rpc(m.id,{content:[{type:"text",text:JSON.stringify(data)}],structuredContent:data,isError:false});}
+      catch(e){return rpc(m.id,{content:[{type:"text",text:e instanceof Error && /^(Gitee API |Write outcome |Response too large|Unexpected |Unable to |Direct commits |Protected branch|Branch head changed)/.test(e.message)?e.message:"Repository operation failed; inspect repository before retrying"}],isError:true});}
+    }
     if(m.params.name===FILE_TOOL){
       try{fileURL(args);}catch{return rpcError(m.id,-32602,"Invalid repository, file path or ref");}
       const session=request.headers.get("mcp-session-id");
@@ -102,6 +110,6 @@ export async function governedMcp(request,grant,kv,origin,fetcher=fetch){
     }
     const protocolVersion=msg.result.protocolVersion;
     if(typeof protocolVersion!=="string")throw Error("Missing protocol version");
-    return rpc(m.id,{protocolVersion,serverInfo:{name:"OpenaiMCP-Gitee",version:"0.3.2"},capabilities:{tools:{}},instructions:"Use only authorized Gitee tools. Read-only by default; writes require explicit consent. Confirm target repository and consequential changes before writing."},null,response.headers);
+    return rpc(m.id,{protocolVersion,serverInfo:{name:"OpenaiMCP-Gitee",version:"0.3.3"},capabilities:{tools:{}},instructions:"Use only authorized Gitee tools. Read-only by default; writes require explicit consent. Confirm target repository and consequential changes before writing."},null,response.headers);
   }catch{return rpcError(m.id,-32603,"Invalid or unavailable upstream MCP response");}
 }

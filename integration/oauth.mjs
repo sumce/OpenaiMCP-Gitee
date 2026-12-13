@@ -81,7 +81,7 @@ try{
   const catalog={jsonrpc:"2.0",id:2,result:{tools:[tool("list_user_repos"),tool("create_issue"),tool("unreviewed"),tool("gateway_get_profile")]}};
   upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_a"}}).reply(200,JSON.stringify(catalog),{headers:{"content-type":"application/json"}});
   const listed=await (await expect(await send(a.access,null,{jsonrpc:"2.0",id:2,method:"tools/list"}),200)).json();
-  assert.deepEqual(listed.result.tools.map(t=>t.name),["list_user_repos","get_file_content","gateway_get_profile"]);assert.equal(listed.result.tools[0].annotations.readOnlyHint,true);
+  assert.deepEqual(listed.result.tools.map(t=>t.name),["list_user_repos","get_file_content","gateway_get_profile","list_repo_branches"]);assert.equal(listed.result.tools[0].annotations.readOnlyHint,true);
   const write={jsonrpc:"2.0",id:3,method:"tools/call",params:{name:"create_issue",arguments:{}}};
   assert.equal((await (await expect(await send(a.access,null,write),200)).json()).error.code,-32602);
   upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_b"}}).reply(200,'{"allowed":true}',{headers:{"content-type":"application/json"}});
