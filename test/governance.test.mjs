@@ -1,0 +1,30 @@
+import {test} from "node:test";
+import assert from "node:assert/strict";
+import {allowedClientId} from "../src/client.mjs";
+import {allowedTool,governedTools,loadProfile,governedMcp,PROFILE} from "../src/governance.mjs";
+import {newGrant,randomCode} from "../src/grant.mjs";
+const tok="test_pat_for_account_a";
+test("CIMD allowlist rejects arbitrary fetch targets",()=>{
+  for(const x of ["https://chatgpt.com/oauth/client.json","https://chatgpt.com/oauth/abc_1/client.json","opaque-123"])assert.equal(allowedClientId(x),true,x);
+  for(const x of ["https://evil.example/oauth/client.json","https://chatgpt.com.evil.example/oauth/client.json","https://chatgpt.com/oauth/client.json?x=1","https://user@chatgpt.com/oauth/client.json","http://chatgpt.com/oauth/client.json","https://127.0.0.1/client.json",null])assert.equal(allowedClientId(x),false,String(x));
+});
+test("catalog and execution policy agree, unknown tools fail closed",()=>{
+  const tool=name=>({name,description:"x",inputSchema:{type:"object"},annotations:{readOnlyHint:true},_meta:{"openai/profile":true}});
+  const input=[tool("list_user_repos"),tool("merge_pull"),tool("unknown"),tool(PROFILE),tool("list_user_repos")];
+  const list=governedTools(input,{});assert.deepEqual(list.map(t=>t.name),["list_user_repos",PROFILE]);
+  assert.equal(list[0]._meta["openai/profile"],undefined);assert.equal(list[1]._meta["openai/profile"],true);
+  const write=governedTools(input,{allowWrite:true});assert.equal(write[1].annotations.destructiveHint,true);assert.equal(write[1].annotations.readOnlyHint,false);
+  assert.equal(allowedTool("unknown",{allowWrite:true}),false);
+});
+test("stable profile uses authenticated numeric ID, not PAT or display name",async()=>{
+  const fetcher=(id,name)=>async(url,init)=>{assert.equal(url,"https://gitee.com/api/v5/user");assert.equal(init.redirect,"manual");return Response.json({id,name,login:name,email:"private@example.com"});};
+  const a=await loadProfile(tok,fetcher(123,"old")),b=await loadProfile("another_pat_for_account",fetcher("123","new")),c=await loadProfile(tok,fetcher(124,"old"));
+  assert.equal(a.id,b.id);assert.notEqual(a.id,c.id);assert.equal(a.email,undefined);
+  await assert.rejects(loadProfile(tok,fetcher(null,"missing")));
+});
+test("SSE catalog normalization retains only reviewed tools",async()=>{
+  const g=await newGrant(tok,randomCode());
+  const request=new Request("https://gateway.example/mcp",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:9,method:"tools/list"})});
+  const response=await governedMcp(request,g,{get:async()=>null},"https://gateway.example",async()=>new Response("event: message\r\ndata: "+JSON.stringify({jsonrpc:"2.0",id:9,result:{tools:[{name:"get_file_content",description:"read",inputSchema:{type:"object"}}]}})+"\r\n\r\n",{headers:{"content-type":"text/event-stream"}}));
+  assert.deepEqual((await response.json()).result.tools.map(t=>t.name),["get_file_content",PROFILE]);
+});

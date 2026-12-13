@@ -9,11 +9,14 @@ const bundle=await readFile(".cloudflare/output/v1/workers/default/bundle/index.
 const fetchMock=createFetchMock();
 fetchMock.disableNetConnect();
 const upstream=fetchMock.get("https://api.gitee.com");
+const accounts=fetchMock.get("https://gitee.com");
+const cimd="https://chatgpt.com/oauth/client.json";
+fetchMock.get("https://chatgpt.com").intercept({method:"GET",path:"/oauth/client.json"}).reply(200,JSON.stringify({client_id:cimd,client_name:"ChatGPT test",redirect_uris:[callback],grant_types:["authorization_code","refresh_token"],response_types:["code"],token_endpoint_auth_method:"none"}),{headers:{"content-type":"application/json"}}).persist();
 const mf=new Miniflare({
   modules:[{type:"ESModule",path:"wrapper.mjs",contents:`import worker from "./bundle.mjs";
 export default {fetch(request,env,ctx){const allow={limit:async()=>({success:true})};return worker.fetch(request,{...env,AUTH_LIMIT:allow,MCP_LIMIT:allow},ctx);}};`},
     {type:"ESModule",path:"bundle.mjs",contents:bundle}],
-  compatibilityDate:"2026-08-06",
+  compatibilityDate:"2026-08-06",compatibilityFlags:["global_fetch_strictly_public"],
   kvNamespaces:["OAUTH_KV"],bindings:{PUBLIC_ORIGIN:origin},fetchMock,
 });
 const call=(p,init={})=>mf.dispatchFetch(origin+p,{redirect:"manual",...init});
@@ -21,8 +24,8 @@ async function expect(res,status){assert.equal(res.status,status,`HTTP ${res.sta
 async function register(redirect=callback){
   return call("/oauth/register",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({client_name:"ChatGPT test",redirect_uris:[redirect],grant_types:["authorization_code","refresh_token"],response_types:["code"],token_endpoint_auth_method:"none"})});
 }
-async function authorize(pat){
-  const client=await (await expect(await register(),201)).json();
+async function authorize(pat,useCimd=false,write=false){
+  const client=useCimd?{client_id:cimd}:await (await expect(await register(),201)).json();
   const verifier=randomBytes(32).toString("base64url");
   const challenge=createHash("sha256").update(verifier).digest("base64url");
   const params=new URLSearchParams({response_type:"code",client_id:client.client_id,redirect_uri:callback,resource,scope:"mcp:access",state:"test-state",code_challenge:challenge,code_challenge_method:"S256"});
@@ -32,7 +35,7 @@ async function authorize(pat){
   const handle=html.match(/name="handle" value="([^"]+)"/)?.[1];
   const recovery=html.match(/name="recovery" value="([a-f0-9]{64})"/)?.[1];
   assert.ok(handle&&recovery&&cookie,"Consent must be bound to browser");
-  const form=new URLSearchParams({handle,recovery,pat,accept:"yes",decision:"approve"});
+  const form=new URLSearchParams({handle,recovery,pat,accept:"yes",decision:"approve",...(write?{write:"yes"}:{})});
   const headers={"content-type":"application/x-www-form-urlencoded",origin,cookie};
   const response=await expect(await call("/authorize",{method:"POST",headers,body:form.toString()}),302);
   const redirect=new URL(response.headers.get("location"));
@@ -46,24 +49,37 @@ async function authorize(pat){
 try{
   await expect(await call("/health"),200);
   const meta=await (await expect(await call("/.well-known/oauth-authorization-server"),200)).json();
-  assert.equal(meta.issuer,origin);assert.equal(meta.registration_endpoint,origin+"/oauth/register");
+  assert.equal(meta.client_id_metadata_document_supported,true);assert.ok(meta.token_endpoint_auth_methods_supported.includes("none"));assert.equal(meta.issuer,origin);assert.equal(meta.registration_endpoint,origin+"/oauth/register");
   const protectedMeta=await (await expect(await call("/.well-known/oauth-protected-resource/mcp"),200)).json();
   assert.equal(protectedMeta.resource,resource);assert.deepEqual(protectedMeta.authorization_servers,[origin]);
   const unauthorized=await expect(await call("/mcp"),401);
   assert.match(unauthorized.headers.get("www-authenticate")||"",/resource_metadata/);
   await expect(await register("https://chatgpt.com.evil.example/connector_platform_oauth_redirect"),400);
-  const a=await authorize("test_pat_for_account_a"), b=await authorize("test_pat_for_account_b");
+  const a=await authorize("test_pat_for_account_a"), b=await authorize("test_pat_for_account_b",true,true);
   assert.notEqual(a.access,b.access);
-  const send=(access,session)=>call("/mcp",{method:"POST",headers:{authorization:"Bearer "+access,"content-type":"application/json",accept:"application/json, text/event-stream",...(session?{"mcp-session-id":session}:{})},body:'{"jsonrpc":"2.0","id":1,"method":"tools/list"}'});
+  const send=(access,session,msg={jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"list_user_repos",arguments:{}}})=>call("/mcp",{method:"POST",headers:{authorization:"Bearer "+access,"content-type":"application/json",accept:"application/json, text/event-stream",...(session?{"mcp-session-id":session}:{})},body:JSON.stringify(msg)});
   upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_a"}}).reply(200,'{"owner":"A"}',{headers:{"content-type":"application/json","mcp-session-id":"session-a"}});
   const ar=await expect(await send(a.access),200);assert.deepEqual(await ar.json(),{owner:"A"});
   const session=ar.headers.get("mcp-session-id");assert.ok(session&&session!=="session-a");
   await expect(await send(b.access,session),404);
   upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_b"}}).reply(200,'{"owner":"B"}',{headers:{"content-type":"application/json"}});
   assert.deepEqual(await (await expect(await send(b.access),200)).json(),{owner:"B"});
+  const tool=(name)=>({name,description:"test "+name,inputSchema:{type:"object",properties:{}}});
+  const catalog={jsonrpc:"2.0",id:2,result:{tools:[tool("list_user_repos"),tool("create_issue"),tool("unreviewed"),tool("gateway_get_profile")]}};
+  upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_a"}}).reply(200,JSON.stringify(catalog),{headers:{"content-type":"application/json"}});
+  const listed=await (await expect(await send(a.access,null,{jsonrpc:"2.0",id:2,method:"tools/list"}),200)).json();
+  assert.deepEqual(listed.result.tools.map(t=>t.name),["list_user_repos","gateway_get_profile"]);assert.equal(listed.result.tools[0].annotations.readOnlyHint,true);
+  const write={jsonrpc:"2.0",id:3,method:"tools/call",params:{name:"create_issue",arguments:{}}};
+  assert.equal((await (await expect(await send(a.access,null,write),200)).json()).error.code,-32602);
+  upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_b"}}).reply(200,'{"allowed":true}',{headers:{"content-type":"application/json"}});
+  assert.deepEqual(await (await expect(await send(b.access,null,write),200)).json(),{allowed:true});
+  accounts.intercept({method:"GET",path:"/api/v5/user",headers:{authorization:"Bearer test_pat_for_account_a"}}).reply(200,JSON.stringify({id:101,login:"alice",name:"Alice"}),{headers:{"content-type":"application/json"}});
+  const profileReq={jsonrpc:"2.0",id:4,method:"tools/call",params:{name:"gateway_get_profile",arguments:{}}};
+  const profile=(await (await expect(await send(a.access,null,profileReq),200)).json()).result;
+  assert.equal(profile.structuredContent.nickname,"alice");assert.ok(profile.structuredContent.id.startsWith("gitee_"));
   await expect(await call("/revoke",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded",origin},body:new URLSearchParams({code:a.recovery}).toString()}),200);
   await expect(await send(a.access),401);
   upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_b"}}).reply(200,'{"owner":"B"}');
   await expect(await send(b.access),200);
-  console.log("PASS: worker OAuth discovery, DCR, browser-bound consent, PKCE token exchange, two mock accounts, session isolation and revocation");
+  console.log("PASS: worker OAuth discovery, DCR, CIMD, tool governance, profile, browser-bound consent, PKCE token exchange, two mock accounts, session isolation and revocation");
 }finally{await mf.dispose();await fetchMock.close();}
