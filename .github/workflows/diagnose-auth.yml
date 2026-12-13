@@ -1,0 +1,24 @@
+name: Live CIMD authorization diagnostics
+on:
+  push:
+    branches: [deploy/public-v0.3.0]
+    paths: ['.github/workflows/diagnose-auth.yml']
+permissions:
+  contents: read
+jobs:
+  diagnose:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Probe authorization with real metadata (no PAT)
+        run: |
+          set -eu
+          origin=https://openai-mcp-gitee-public.abxup.workers.dev
+          curl -fsS https://chatgpt.com/oauth/client.json | jq '{client_id,redirect_uris,grant_types,token_endpoint_auth_methods_supported}'
+          curl -sS --max-time 45 -o body -w 'Authorization HTTP %{http_code}\n' -G "$origin/authorize" \
+            --data-urlencode 'response_type=code' \
+            --data-urlencode 'client_id=https://chatgpt.com/oauth/client.json' \
+            --data-urlencode 'redirect_uri=https://chatgpt.com/connector_platform_oauth_redirect' \
+            --data-urlencode 'scope=mcp:access' --data-urlencode 'state=diagnostic' \
+            --data-urlencode 'code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM' \
+            --data-urlencode 'code_challenge_method=S256' --data-urlencode "resource=$origin/mcp"
+          if grep -q 'name="handle"' body; then echo 'PASS: real CIMD consent page rendered'; else head -c 500 body; echo; exit 1; fi
