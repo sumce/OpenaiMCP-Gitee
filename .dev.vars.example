@@ -1,5 +1,1 @@
-# Copy to .dev.vars and replace placeholders. Never commit real values.
-PUBLIC_ORIGIN=https://openai-mcp-gitee.YOUR-SUBDOMAIN.workers.dev
-CHATGPT_REDIRECT_URI=https://chatgpt.com/connector_platform_oauth_redirect
-GITEE_PAT=REPLACE_WITH_GITEE_PAT
-OWNER_SECRET=REPLACE_WITH_RANDOM_32_BYTE_HEX
+PUBLIC_ORIGIN=https://gitee.mcp.aosa.me

@@ -1,13 +1,12 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { proxyMcp, validRedirect, configured, equalSecret, grantEpoch, escapeHtml, boundedBody, UPSTREAM } from "../src/core.mjs";
+import { proxyMcp, validRedirect, configured, escapeHtml, boundedBody, UPSTREAM } from "../src/core.mjs";
 
 const base = "https://gateway.example/mcp";
-const secret = "a".repeat(64);
-const env = { PUBLIC_ORIGIN: "https://gateway.example", CHATGPT_REDIRECT_URI: "https://chatgpt.com/connector_platform_oauth_redirect", GITEE_PAT: "mock-pat", OWNER_SECRET: secret };
+const env = { PUBLIC_ORIGIN: "https://gateway.example", CHATGPT_REDIRECT_URI: "https://chatgpt.com/connector_platform_oauth_redirect", OAUTH_KV: {} };
 test("configuration fails closed", () => {
   assert.equal(configured(env), true);
-  for (const bad of [{ OWNER_SECRET: "password" }, { GITEE_PAT: "" }, { PUBLIC_ORIGIN: "http://gateway.example" }, { CHATGPT_REDIRECT_URI: "https://evil.example" }])
+  for (const bad of [{ OAUTH_KV: null }, { PUBLIC_ORIGIN: "http://gateway.example" }, { PUBLIC_ORIGIN: "https://gateway.example/path" }])
     assert.equal(configured({ ...env, ...bad }), false);
 });
 test("callback allowlist rejects lookalikes and query injection", () => {
@@ -16,12 +15,7 @@ test("callback allowlist rejects lookalikes and query injection", () => {
   for (const bad of ["https://chatgpt.com.evil.example/connector_platform_oauth_redirect", "https://evil.example", env.CHATGPT_REDIRECT_URI+"?next=evil", "https://chatgpt.com@evil.example/connector_platform_oauth_redirect"])
     assert.equal(validRedirect(bad), false);
 });
-test("secret comparison and epoch rotation", async () => {
-  assert.equal(await equalSecret(secret, secret), true);
-  assert.equal(await equalSecret(secret, "b".repeat(64)), false);
-  assert.notEqual(await grantEpoch(secret), await grantEpoch("b".repeat(64)));
-  assert.equal(escapeHtml("<script>"), "&#60;script&#62;");
-});
+test("HTML escaping", () => { assert.equal(escapeHtml("<script>"), "&#60;script&#62;"); });
 test("proxy replaces credentials, preserves protocol and strips headers", async () => {
   const req = new Request(base, {method:"POST", headers:{"content-type":"application/json","authorization":"Bearer oauth","cookie":"private","mcp-session-id":"abc","mcp-protocol-version":"2025-11-25"},body:'{"jsonrpc":"2.0","id":1,"method":"tools/list"}'});
   const res = await proxyMcp(req, "mock-pat", async (url, init) => {

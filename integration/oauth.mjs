@@ -1,0 +1,69 @@
+import assert from "node:assert/strict";
+import {readFile} from "node:fs/promises";
+import {createHash,randomBytes} from "node:crypto";
+import {Miniflare,createFetchMock} from "miniflare";
+const origin="https://gateway.example";
+const resource=origin+"/mcp";
+const callback="https://chatgpt.com/connector_platform_oauth_redirect";
+const bundle=await readFile(".cloudflare/output/v1/workers/default/bundle/index.js","utf8");
+const fetchMock=createFetchMock();
+fetchMock.disableNetConnect();
+const upstream=fetchMock.get("https://api.gitee.com");
+const mf=new Miniflare({
+  modules:[{type:"ESModule",path:"wrapper.mjs",contents:`import worker from "./bundle.mjs";
+export default {fetch(request,env,ctx){const allow={limit:async()=>({success:true})};return worker.fetch(request,{...env,AUTH_LIMIT:allow,MCP_LIMIT:allow},ctx);}};`},
+    {type:"ESModule",path:"bundle.mjs",contents:bundle}],
+  compatibilityDate:"2026-08-06",
+  kvNamespaces:["OAUTH_KV"],bindings:{PUBLIC_ORIGIN:origin},fetchMock,
+});
+const call=(p,init={})=>mf.dispatchFetch(origin+p,{redirect:"manual",...init});
+async function expect(res,status){assert.equal(res.status,status,`HTTP ${res.status}: ${(await res.clone().text()).slice(0,250)}`);return res;}
+async function register(redirect=callback){
+  return call("/oauth/register",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({client_name:"ChatGPT test",redirect_uris:[redirect],grant_types:["authorization_code","refresh_token"],response_types:["code"],token_endpoint_auth_method:"none"})});
+}
+async function authorize(pat){
+  const client=await (await expect(await register(),201)).json();
+  const verifier=randomBytes(32).toString("base64url");
+  const challenge=createHash("sha256").update(verifier).digest("base64url");
+  const params=new URLSearchParams({response_type:"code",client_id:client.client_id,redirect_uri:callback,resource,scope:"mcp:access",state:"test-state",code_challenge:challenge,code_challenge_method:"S256"});
+  const page=await expect(await call("/authorize?"+params),200);
+  const cookie=page.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");
+  const html=await page.text();
+  const handle=html.match(/name="handle" value="([^"]+)"/)?.[1];
+  const recovery=html.match(/name="recovery" value="([a-f0-9]{64})"/)?.[1];
+  assert.ok(handle&&recovery&&cookie,"Consent must be bound to browser");
+  const form=new URLSearchParams({handle,recovery,pat,accept:"yes",decision:"approve"});
+  const headers={"content-type":"application/x-www-form-urlencoded",origin,cookie};
+  const response=await expect(await call("/authorize",{method:"POST",headers,body:form.toString()}),302);
+  const redirect=new URL(response.headers.get("location"));
+  assert.equal(redirect.origin,"https://chatgpt.com");assert.equal(redirect.searchParams.get("state"),"test-state");
+  assert.equal(redirect.searchParams.get("iss"),origin);
+  const tokenBody=new URLSearchParams({grant_type:"authorization_code",client_id:client.client_id,code:redirect.searchParams.get("code"),redirect_uri:callback,code_verifier:verifier,resource});
+  const token=await (await expect(await call("/oauth/token",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded"},body:tokenBody.toString()}),200)).json();
+  assert.ok(token.access_token);
+  return {access:token.access_token,recovery};
+}
+try{
+  await expect(await call("/health"),200);
+  const meta=await (await expect(await call("/.well-known/oauth-authorization-server"),200)).json();
+  assert.equal(meta.issuer,origin);assert.equal(meta.registration_endpoint,origin+"/oauth/register");
+  const protectedMeta=await (await expect(await call("/.well-known/oauth-protected-resource/mcp"),200)).json();
+  assert.equal(protectedMeta.resource,resource);assert.deepEqual(protectedMeta.authorization_servers,[origin]);
+  const unauthorized=await expect(await call("/mcp"),401);
+  assert.match(unauthorized.headers.get("www-authenticate")||"",/resource_metadata/);
+  await expect(await register("https://chatgpt.com.evil.example/connector_platform_oauth_redirect"),400);
+  const a=await authorize("test_pat_for_account_a"), b=await authorize("test_pat_for_account_b");
+  assert.notEqual(a.access,b.access);
+  const send=(access,session)=>call("/mcp",{method:"POST",headers:{authorization:"Bearer "+access,"content-type":"application/json",accept:"application/json, text/event-stream",...(session?{"mcp-session-id":session}:{})},body:'{"jsonrpc":"2.0","id":1,"method":"tools/list"}'});
+  upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_a"}}).reply(200,'{"owner":"A"}',{headers:{"content-type":"application/json","mcp-session-id":"session-a"}});
+  const ar=await expect(await send(a.access),200);assert.deepEqual(await ar.json(),{owner:"A"});
+  const session=ar.headers.get("mcp-session-id");assert.ok(session&&session!=="session-a");
+  await expect(await send(b.access,session),404);
+  upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_b"}}).reply(200,'{"owner":"B"}',{headers:{"content-type":"application/json"}});
+  assert.deepEqual(await (await expect(await send(b.access),200)).json(),{owner:"B"});
+  await expect(await call("/revoke",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded",origin},body:new URLSearchParams({code:a.recovery}).toString()}),200);
+  await expect(await send(a.access),401);
+  upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_b"}}).reply(200,'{"owner":"B"}');
+  await expect(await send(b.access),200);
+  console.log("PASS: worker OAuth discovery, DCR, browser-bound consent, PKCE token exchange, two mock accounts, session isolation and revocation");
+}finally{await mf.dispose();await fetchMock.close();}

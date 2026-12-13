@@ -28,30 +28,12 @@ export function validRedirect(value) {
 }
 
 export function configured(env) {
-  try {
-    const u = new URL(env.PUBLIC_ORIGIN);
-    return u.protocol === "https:" && u.origin === env.PUBLIC_ORIGIN &&
-      validRedirect(env.CHATGPT_REDIRECT_URI) &&
-      typeof env.GITEE_PAT === "string" && env.GITEE_PAT.length > 0 &&
-      !/[\r\n]/.test(env.GITEE_PAT) &&
-      /^[a-fA-F0-9]{64,128}$/.test(env.OWNER_SECRET);
-  } catch { return false; }
+  try { const u = new URL(env.PUBLIC_ORIGIN); return u.protocol === "https:" && u.origin === env.PUBLIC_ORIGIN && !!env.OAUTH_KV; }
+  catch { return false; }
 }
 
 export async function digest(value) {
   return new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value)));
-}
-
-export async function equalSecret(a, b) {
-  if (typeof a !== "string" || typeof b !== "string" || a.length > 128) return false;
-  const [x, y] = await Promise.all([digest(a), digest(b)]);
-  let diff = 0;
-  for (let i = 0; i < x.length; i++) diff |= x[i] ^ y[i];
-  return diff === 0;
-}
-
-export async function grantEpoch(secret) {
-  return Array.from(await digest("openai-mcp-gitee/grant:" + secret), x => x.toString(16).padStart(2, "0")).join("");
 }
 
 // Bound request size without trusting Content-Length.
