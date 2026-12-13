@@ -1,0 +1,21 @@
+{
+  "name": "openai-mcp-gitee",
+  "version": "0.1.0",
+  "private": true,
+  "type": "module",
+  "engines": {
+    "node": ">=22.18.0"
+  },
+  "scripts": {
+    "test": "node --test",
+    "build": "cf build",
+    "dev": "cf dev",
+    "deploy": "cf deploy"
+  },
+  "dependencies": {
+    "@cloudflare/workers-oauth-provider": "1.4.2"
+  },
+  "devDependencies": {
+    "cf": "^1.0.0"
+  }
+}
