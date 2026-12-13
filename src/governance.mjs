@@ -138,6 +138,6 @@ export async function governedMcp(request,grant,kv,origin,fetcher=fetch){
     if(!object(msg.result))throw Error("Invalid result");
     const protocolVersion=msg.result.protocolVersion;
     if(typeof protocolVersion!=="string")throw Error("Missing protocol version");
-    return rpc(m.id,{protocolVersion,serverInfo:{name:"OpenaiMCP-Gitee",version:"0.4.0"},capabilities:{tools:{...(msg.result.capabilities?.tools?.listChanged===true?{listChanged:true}:{})}},instructions:"Use only authorized Gitee tools. Read-only by default; writes require explicit consent. Confirm target repository and consequential changes before writing."},null,response.headers);
+    return rpc(m.id,{protocolVersion,serverInfo:{name:"OpenaiMCP-Gitee",version:"0.5.0"},capabilities:{tools:{...(msg.result.capabilities?.tools?.listChanged===true?{listChanged:true}:{})}},instructions:"Use only authorized Gitee tools. Read-only by default; writes require explicit consent. Confirm target repository and consequential changes before writing."},null,response.headers);
   }catch{return rpcError(m.id,-32603,"Invalid or unavailable upstream MCP response");}
 }
