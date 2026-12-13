@@ -17,6 +17,19 @@ fetchMock.get("https://chatgpt.com").intercept({method:"GET",path:"/oauth/jwks.j
 fetchMock.get("https://chatgpt.com").intercept({method:"GET",path:"/oauth/client.json"}).reply(200,JSON.stringify({client_id:cimd,client_name:"ChatGPT test",redirect_uris:[callback],grant_types:["authorization_code","refresh_token"],response_types:["code"],token_endpoint_auth_method:"private_key_jwt",token_endpoint_auth_methods_supported:["none","private_key_jwt"],token_endpoint_auth_signing_alg:"RS256",jwks_uri:"https://chatgpt.com/oauth/jwks.json"}),{headers:{"content-type":"application/json"}}).persist();
 const mf=new Miniflare({
   modules:[{type:"ESModule",path:"wrapper.mjs",contents:`import worker from "./bundle.mjs";
+const realFetch=globalThis.fetch;
+globalThis.fetch=async (url,init)=>{
+  if(url==="https://api.gitee.com/mcp"&&init?.method==="POST"&&init.body){
+    const m=JSON.parse(new TextDecoder().decode(init.body));
+    if(m.method==="tools/list"&&typeof m.id==="string"){
+      const h=new Headers(init.headers);
+      if(!["test_pat_for_account_a","test_pat_for_account_b","test_pat_for_account_c"].some(p=>h.get("authorization")==="Bearer "+p))throw new Error("Invalid mock authorization");
+      const tool=(name,annotations)=>({name,description:"test "+name,inputSchema:{type:"object",properties:{}},...(annotations?{annotations}:{})});
+      return Response.json({jsonrpc:"2.0",id:m.id,result:{tools:[tool("list_user_repos"),tool("create_issue"),tool("future_tool"),tool("future_read",{readOnlyHint:true})]}});
+    }
+  }
+  return realFetch(url,init);
+};
 export default {fetch(request,env,ctx){const allow={limit:async()=>({success:true})};return worker.fetch(request,{...env,AUTH_LIMIT:allow,MCP_LIMIT:allow},ctx);}};`},
     {type:"ESModule",path:"bundle.mjs",contents:bundle}],
   compatibilityDate:"2026-08-06",compatibilityFlags:["global_fetch_strictly_public"],
@@ -70,11 +83,6 @@ try{
   const a=await authorize("test_pat_for_account_a"), b=await authorize("test_pat_for_account_b",true,true);
   const c=await authorize("test_pat_for_account_c",true,true,true,true);
   assert.notEqual(c.access,b.access);assert.notEqual(a.access,b.access);
-  const parseBody=body=>JSON.parse(typeof body==="string"?body:Buffer.from(body).toString("utf8"));
-  const makeTool=(name,annotations)=>({name,description:"test "+name,inputSchema:{type:"object",properties:{}},...(annotations?{annotations}:{})});
-  for(const pat of ["test_pat_for_account_a","test_pat_for_account_b","test_pat_for_account_c"]){
-    upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer "+pat},body:body=>{try{const m=parseBody(body);return m.method==="tools/list"&&typeof m.id==="string";}catch{return false;}}}).reply(200,opts=>JSON.stringify({jsonrpc:"2.0",id:parseBody(opts.body).id,result:{tools:[makeTool("list_user_repos"),makeTool("create_issue"),makeTool("future_tool"),makeTool("future_read",{readOnlyHint:true})]}}),{headers:{"content-type":"application/json"}}).persist();
-  }
   const send=(access,session,msg={jsonrpc:"2.0",id:1,method:"tools/call",params:{name:"list_user_repos",arguments:{}}})=>call("/mcp",{method:"POST",headers:{authorization:"Bearer "+access,"content-type":"application/json",accept:"application/json, text/event-stream",...(session?{"mcp-session-id":session}:{})},body:JSON.stringify(msg)});
   upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_a"}}).reply(200,'{"owner":"A"}',{headers:{"content-type":"application/json","mcp-session-id":"session-a"}});
   const ar=await expect(await send(a.access),200);assert.deepEqual(await ar.json(),{owner:"A"});
