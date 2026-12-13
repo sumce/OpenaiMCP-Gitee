@@ -14,7 +14,10 @@ jobs:
         run: |
           set -euo pipefail
           origin=https://gitee.mcp.aosa.me
-          curl --fail --show-error --silent --max-time 30 "$origin/health" | grep -F 'OpenaiMCP-Gitee 0.2.0'
+          curl --show-error --silent --max-time 30 -D health-headers.txt -o health-body.txt "$origin/health"
+          cat health-headers.txt
+          head -c 1500 health-body.txt; echo
+          grep -F 'OpenaiMCP-Gitee 0.2.0' health-body.txt
           curl --fail --show-error --silent --max-time 30 "$origin/.well-known/oauth-authorization-server" | jq -e --arg o "$origin" '.issuer == $o and .registration_endpoint == ($o+"/oauth/register") and (.code_challenge_methods_supported|index("S256")!=null)'
           curl --fail --show-error --silent --max-time 30 "$origin/.well-known/oauth-protected-resource/mcp" | jq -e --arg o "$origin" '.resource == ($o+"/mcp") and (.authorization_servers|index($o)!=null)'
           code=$(curl --show-error --silent --max-time 30 -D headers.txt -o response.txt -w '%{http_code}' "$origin/mcp")
