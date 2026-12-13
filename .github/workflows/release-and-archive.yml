@@ -1,0 +1,47 @@
+name: Publish v0.3.3 and archive branches
+on:
+  push:
+    branches: [deploy/public-v0.3.3]
+    paths: ['.github/workflows/release-and-archive.yml']
+permissions:
+  contents: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          fetch-depth: 0
+      - name: Verify release and public endpoint
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$GITHUB_REPOSITORY" = sumce/OpenaiMCP-Gitee
+          test "$(git rev-parse HEAD^)" = 559fb37e121d9ddfd850b62cd8c2ea440b37c146
+          test "$(git rev-parse origin/main)" = 9df4046f476b1d0d098cdaad78b0e36ae8c129e3
+          sha256sum -c deployment/sha256.txt
+          origin=https://openai-mcp-gitee-public.abxup.workers.dev
+          curl -fsS --max-time 30 "$origin/health" | grep -F 'OpenaiMCP-Gitee 0.3.3'
+          curl -fsS --max-time 30 "$origin/.well-known/oauth-authorization-server" | jq -e --arg o "$origin" '.issuer == $o and .client_id_metadata_document_supported == true'
+      - name: Publish and preserve historical commits
+        shell: bash
+        run: |
+          set -euo pipefail
+          git tag v0.3.3 9df4046f476b1d0d098cdaad78b0e36ae8c129e3
+          git tag archive/feat/v0.3.3-code-write 2eeaf5c70f8365025c48c7acd710b0e76e7e25d8
+          git tag archive/deploy/public-v0.3.3 "$GITHUB_SHA"
+          git push --atomic origin refs/tags/v0.3.3 refs/tags/archive/feat/v0.3.3-code-write refs/tags/archive/deploy/public-v0.3.3
+          gh release create v0.3.3 --verify-tag --title 'v0.3.3 — Branch and code commits' --notes 'Adds list_repo_branches, create_branch, commit_file and commit_files. Explicit write consent, non-default branch checks, SHA and path validation. 27 unit tests and mocked Workers integration passed. Both Workers deployed; real Gitee writes have not been tested. Public endpoint: https://openai-mcp-gitee-public.abxup.workers.dev/mcp' --latest
+          gh release view v0.3.3 --json tagName,url,isDraft,isPrerelease
+      - name: Delete only archived branches
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(gh pr list --state open --json number --jq length)" = 0
+          test "$(git ls-remote origin refs/tags/archive/feat/v0.3.3-code-write | cut -f1)" = 2eeaf5c70f8365025c48c7acd710b0e76e7e25d8
+          test "$(git ls-remote origin refs/tags/archive/deploy/public-v0.3.3 | cut -f1)" = "$GITHUB_SHA"
+          git push --atomic --force-with-lease=refs/heads/feat/v0.3.3-code-write:2eeaf5c70f8365025c48c7acd710b0e76e7e25d8 "--force-with-lease=refs/heads/deploy/public-v0.3.3:$GITHUB_SHA" origin :refs/heads/feat/v0.3.3-code-write :refs/heads/deploy/public-v0.3.3
+          git ls-remote --heads origin
+          test "$(git ls-remote --heads origin | cut -f2)" = refs/heads/main
