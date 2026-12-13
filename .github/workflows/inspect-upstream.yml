@@ -1,0 +1,23 @@
+name: Inspect upstream tool metadata
+on:
+  push:
+    branches: [fix/v0.4.0-live-annotations]
+    paths: ['.github/workflows/inspect-upstream.yml']
+permissions:
+  contents: read
+jobs:
+  inspect:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Inspect actual catalog annotations (no credentials)
+        run: |
+          set -eu
+          curl -fsS --max-time 30 -X POST https://api.gitee.com/mcp -H 'Content-Type: application/json' -H 'Accept: application/json, text/event-stream' --data '{"jsonrpc":"2.0","id":1,"method":"tools/list","params":{}}' -o response
+          python3 - <<'PY'
+          import json
+          raw=open('response').read()
+          msgs=[json.loads(raw)] if raw.lstrip().startswith('{') else [json.loads(line[5:]) for line in raw.splitlines() if line.startswith('data:')]
+          tools=next(m['result']['tools'] for m in msgs if isinstance(m.get('result',{}).get('tools'),list))
+          for t in tools:
+              print(json.dumps({'name':t['name'],'annotations':t.get('annotations'),'schema_type':t.get('inputSchema',{}).get('type')},ensure_ascii=False))
+          PY
