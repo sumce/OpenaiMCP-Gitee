@@ -1,5 +1,6 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { configured, escapeHtml, reply, SCOPE, boundedBody, validRedirect } from "./core.mjs";
+import { rateGuard } from "./limits.mjs";
 import { randomCode, validCode, validPat, newGrant, forwardGrant, revokeConnection, GRANT_TTL } from "./grant.mjs";
 
 const securityHeaders = {
@@ -65,12 +66,19 @@ const defaultHandler={async fetch(request,env){
 const apiHandler={async fetch(request,env,ctx){
   const origin=request.headers.get("origin");
   if(origin&&origin!=="https://chatgpt.com"&&origin!==env.PUBLIC_ORIGIN)return reply(403,"Invalid MCP origin");
+  const limited=await rateGuard(env.MCP_LIMIT,ctx.props?.userId||"invalid");
+  if(limited)return limited;
   return forwardGrant(request,ctx.props,env.OAUTH_KV);
 }};
 export default {async fetch(request,env,ctx){
   if(!configured(env))return reply(503,"Gateway not configured");
   const url=new URL(request.url);
   if(url.origin!==env.PUBLIC_ORIGIN)return reply(404,"Unknown origin");
+  if(["/authorize","/oauth/token","/oauth/register","/revoke"].includes(url.pathname)){
+    const ip=request.headers.get("cf-connecting-ip")||"unknown";
+    const limited=await rateGuard(env.AUTH_LIMIT,ip);
+    if(limited)return limited;
+  }
   // Restrict dynamic registration to ChatGPT's official redirect URI shapes.
   if(url.pathname==="/oauth/register"&&request.method==="POST"){
     try{

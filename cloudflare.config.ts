@@ -9,6 +9,8 @@ export default defineConfig({
     previewUrls: false,
     env: {
       OAUTH_KV: bindings.kv(),
+      AUTH_LIMIT: bindings.rateLimit({ namespace: "912601", simple: { limit: 30, period: 60 } }),
+      MCP_LIMIT: bindings.rateLimit({ namespace: "912602", simple: { limit: 120, period: 60 } }),
       PUBLIC_ORIGIN: bindings.secret(),
     },
   },

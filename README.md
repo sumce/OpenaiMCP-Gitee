@@ -11,7 +11,7 @@ Unofficial, open-source Gitee MCP gateway for ChatGPT. Each connection uses the 
 
 ## Deployment
 
-`npm install && npm test && npm run build` with Node 22+. Use a dedicated **new KV namespace** for public deployment (do not reuse v0.1 private grants), bind OAUTH_KV, configure PUBLIC_ORIGIN as the HTTPS origin with no trailing slash. No GITEE_PAT or OWNER_SECRET global values. Disable workers.dev/preview URLs, request logging, and query/body logging. Use custom domain. Configure Cloudflare WAF rate limiting before public launch; registration, consent, revocation and MCP calls need abuse controls. Verify HTTPS, discovery, DCR, real token exchange and Gitee calls with two separate test accounts before exposing publicly. Build success is not end-to-end validation.
+`npm install && npm test && npm run build` with Node 22+. Use a dedicated **new KV namespace** for public deployment (do not reuse v0.1 private grants), bind OAUTH_KV, configure PUBLIC_ORIGIN as the HTTPS origin with no trailing slash. No GITEE_PAT or OWNER_SECRET global values. Disable workers.dev/preview URLs, request logging, and query/body logging. Use custom domain. Bind AUTH_LIMIT (30/minute per IP) and MCP_LIMIT (120/minute per connection), as in cloudflare.config.ts. Limits are approximate and per Cloudflare location; add WAF controls and review quota before broad public launch. Verify HTTPS, discovery, DCR, real token exchange and Gitee calls with two separate test accounts before exposing publicly. Build success is not end-to-end validation.
 
 ## Security model and limitations
 
