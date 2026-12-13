@@ -1,4 +1,5 @@
 import {boundedBody,digest,reply,SCOPE} from "./core.mjs";
+import {FILE_TOOL,fileTool,readFileContent,fileURL} from "./file.mjs";
 import {activeGrant,forwardGrant,openSession} from "./grant.mjs";
 const READ=new Set("list_user_repos get_file_content list_releases search_open_source_repositories search_files_by_content compare_branches_tags list_repo_pulls get_pull_detail get_diff_files list_comments get_repo_issue_detail list_repo_issues get_user_info search_users list_user_notifications".split(" "));
 const WRITE=new Set("create_repo fork_repository create_release merge_pull create_pull update_pull manage_pull_review create_comment create_issue update_issue".split(" "));
@@ -12,12 +13,12 @@ export function governedTools(tools,grant,includeProfile=true){
   if(!Array.isArray(tools))throw Error("invalid tools");
   const seen=new Set();const safe=[];
   for(const t of tools){
-    if(!object(t)||t.name===PROFILE||!allowedTool(t.name,grant)||seen.has(t.name)||typeof t.description!=="string"||!object(t.inputSchema)||t.inputSchema.type!=="object")continue;
+    if(!object(t)||t.name===PROFILE||t.name===FILE_TOOL||!allowedTool(t.name,grant)||seen.has(t.name)||typeof t.description!=="string"||!object(t.inputSchema)||t.inputSchema.type!=="object")continue;
     seen.add(t.name);
     const read=READ.has(t.name);
     safe.push({name:t.name,description:t.description,inputSchema:t.inputSchema,...(object(t.outputSchema)&&t.outputSchema.type==="object"?{outputSchema:t.outputSchema}:{}),annotations:{readOnlyHint:read,destructiveHint:!read&&!ADDITIVE.has(t.name),openWorldHint:true,idempotentHint:read},securitySchemes:auth,_meta:{securitySchemes:auth}});
   }
-  if(includeProfile)safe.push(profileTool);
+  if(includeProfile)safe.push(fileTool,profileTool);
   return safe;
 }
 function rpc(id,result,error,headers={}){
@@ -74,6 +75,13 @@ export async function governedMcp(request,grant,kv,origin,fetcher=fetch){
   if(m.method==="tools/call"){
     const args=m.params?.arguments??{};
     if(!Object.hasOwn(m,"id")||!object(m.params)||!object(args)||!allowedTool(m.params.name,grant))return rpcError(m.id,-32602,"Tool unavailable or not authorized");
+    if(m.params.name===FILE_TOOL){
+      try{fileURL(args);}catch{return rpcError(m.id,-32602,"Invalid repository, file path or ref");}
+      const session=request.headers.get("mcp-session-id");
+      if(session!==null){try{await openSession(session,grant.sessionKey);}catch{return reply(404,"Unknown MCP session");}}
+      try{const data=await readFileContent(args,grant.pat,fetcher);return rpc(m.id,{content:[{type:"text",text:data.file_content}],structuredContent:data,isError:false});}
+      catch{return rpc(m.id,{content:[{type:"text",text:"Unable to read this UTF-8 file (check repository access, path, ref and size)."}],isError:true});}
+    }
     if(m.params.name===PROFILE){
       if(Object.keys(args).length)return rpcError(m.id,-32602,"Profile takes no arguments");
       const session=request.headers.get("mcp-session-id");
@@ -94,6 +102,6 @@ export async function governedMcp(request,grant,kv,origin,fetcher=fetch){
     }
     const protocolVersion=msg.result.protocolVersion;
     if(typeof protocolVersion!=="string")throw Error("Missing protocol version");
-    return rpc(m.id,{protocolVersion,serverInfo:{name:"OpenaiMCP-Gitee",version:"0.3.1"},capabilities:{tools:{}},instructions:"Use only authorized Gitee tools. Read-only by default; writes require explicit consent. Confirm target repository and consequential changes before writing."},null,response.headers);
+    return rpc(m.id,{protocolVersion,serverInfo:{name:"OpenaiMCP-Gitee",version:"0.3.2"},capabilities:{tools:{}},instructions:"Use only authorized Gitee tools. Read-only by default; writes require explicit consent. Confirm target repository and consequential changes before writing."},null,response.headers);
   }catch{return rpcError(m.id,-32603,"Invalid or unavailable upstream MCP response");}
 }

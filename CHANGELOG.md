@@ -1,0 +1,17 @@
+# Changelog
+
+## 0.3.2
+- Replace broken file tool with fixed-origin REST reader, UTF-8 decoding, explicit structured output and size/path validation.
+- Refresh connection instructions and add MIT license/security policy.
+
+## 0.3.1
+- Fix browser Origin and CSP OAuth regression.
+
+## 0.3.0
+- CIMD, profile identity, reviewed tool catalog and write opt-in.
+
+## 0.2.0
+- Multi-user credentials, revocation and rate limits.
+
+## 0.1.0
+- Initial single-owner gateway.
