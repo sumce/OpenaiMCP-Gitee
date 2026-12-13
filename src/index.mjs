@@ -1,7 +1,7 @@
 import { OAuthProvider } from "@cloudflare/workers-oauth-provider";
 import { configured, escapeHtml, reply, SCOPE, boundedBody, validRedirect } from "./core.mjs";
 import { governedMcp } from "./governance.mjs";
-import { allowedClientId } from "./client.mjs";
+import { allowedClientId, allowedTokenClient } from "./client.mjs";
 import { rateGuard } from "./limits.mjs";
 import { randomCode, validCode, validPat, newGrant, forwardGrant, revokeConnection, GRANT_TTL } from "./grant.mjs";
 
@@ -88,9 +88,7 @@ export default {async fetch(request,env,ctx){
       const bytes=await boundedBody(request.clone(),65536);
       if(!bytes)return reply(413,"Token request too large");
       const body=new URLSearchParams(new TextDecoder().decode(bytes));
-      if(body.has("client_id")&&!allowedClientId(body.get("client_id")))return reply(400,"Unsupported client ID");
-      // A private_key_jwt assertion must identify an allowed client explicitly.
-      if(body.has("client_assertion")&&!body.has("client_id"))return reply(400,"client_id required");
+      if(!allowedTokenClient(body,request.headers.get("authorization")))return reply(400,"Unsupported client identity");
     }catch{return reply(400,"Invalid token request");}
   }
   // Restrict dynamic registration to ChatGPT's official redirect URI shapes.
@@ -99,6 +97,7 @@ export default {async fetch(request,env,ctx){
       const body=await boundedBody(request.clone(),16384);
       if(!body)return reply(413,"Registration too large");
       const meta=JSON.parse(new TextDecoder().decode(body));
+      if(meta.jwks||meta.jwks_uri||meta.token_endpoint_auth_method&&!["none","client_secret_basic","client_secret_post"].includes(meta.token_endpoint_auth_method))return reply(400,"Unsupported DCR authentication method");
       if(!Array.isArray(meta.redirect_uris)||!meta.redirect_uris.length||meta.redirect_uris.length>5||!meta.redirect_uris.every(validRedirect))return reply(400,"Unsupported redirect URI");
     }catch{return reply(400,"Invalid client registration");}
   }
