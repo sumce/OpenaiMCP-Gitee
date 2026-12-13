@@ -29,9 +29,11 @@ jobs:
             const page=await browser.newPage();
             let callbackURL;
             // Do not send synthetic authorization code to ChatGPT.
-            await page.route('https://chatgpt.com/connector_platform_oauth_redirect**',async route=>{
-              callbackURL=route.request().url();
-              await route.fulfill({status:200,contentType:'text/plain',body:'Callback captured locally'});
+            const cdp=await page.context().newCDPSession(page);
+            await cdp.send('Fetch.enable',{patterns:[{urlPattern:callback+'*',requestStage:'Request'}]});
+            cdp.on('Fetch.requestPaused',async event=>{
+              callbackURL=event.request.url;
+              await cdp.send('Fetch.fulfillRequest',{requestId:event.requestId,responseCode:200,responseHeaders:[{name:'Content-Type',value:'text/plain'}],body:Buffer.from('Callback captured locally').toString('base64')});
             });
             const first=await page.goto(origin+'/authorize?'+params);
             assert.equal(first.status(),200);
@@ -45,7 +47,8 @@ jobs:
             console.log('Browser Origin:',(await response.request().allHeaders()).origin,'POST status:',response.status());
             assert.equal(response.status(),302,'Browser authorization form must return 302');
             await page.waitForURL('https://chatgpt.com/connector_platform_oauth_redirect**',{timeout:15000});
-            assert.ok(callbackURL,'OAuth redirect must be permitted by CSP');
+            assert.ok(callbackURL,'OAuth redirect must be captured by Chromium CDP');
+            assert.equal(await page.locator('body').innerText(),'Callback captured locally');
             const parsed=new URL(callbackURL);
             assert.equal(parsed.searchParams.get('state'),'browser-regression');
             assert.equal(parsed.searchParams.get('iss'),origin);
