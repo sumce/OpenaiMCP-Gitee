@@ -24,7 +24,7 @@ globalThis.fetch=async (url,init)=>{
     if(m.method==="tools/list"&&typeof m.id==="string"){
       const h=new Headers(init.headers);
       if(!["test_pat_for_account_a","test_pat_for_account_b","test_pat_for_account_c"].some(p=>h.get("authorization")==="Bearer "+p))throw new Error("Invalid mock authorization");
-      const tool=(name,annotations)=>({name,description:"test "+name,inputSchema:{type:"object",properties:{}},...(annotations?{annotations}:{})});
+      const tool=(name,annotations)=>({name,description:"test "+name,inputSchema:{type:"object",properties:{}},annotations:annotations??{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}});
       return Response.json({jsonrpc:"2.0",id:m.id,result:{tools:[tool("list_user_repos"),tool("create_issue"),tool("future_tool"),tool("future_read",{readOnlyHint:true})]}});
     }
   }
@@ -90,7 +90,7 @@ try{
   await expect(await send(b.access,session),404);
   upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_b"}}).reply(200,'{"owner":"B"}',{headers:{"content-type":"application/json"}});
   assert.deepEqual(await (await expect(await send(b.access),200)).json(),{owner:"B"});
-  const tool=(name)=>({name,description:"test "+name,inputSchema:{type:"object",properties:{}}});
+  const tool=(name)=>({name,description:"test "+name,inputSchema:{type:"object",properties:{}},annotations:{readOnlyHint:false,destructiveHint:true,idempotentHint:false,openWorldHint:true}});
   const catalog={jsonrpc:"2.0",id:2,result:{tools:[tool("list_user_repos"),tool("create_issue"),tool("unreviewed"),tool("gateway_get_profile")]}};
   upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_a"}}).reply(200,JSON.stringify(catalog),{headers:{"content-type":"application/json"}});
   const listed=await (await expect(await send(a.access,null,{jsonrpc:"2.0",id:2,method:"tools/list"}),200)).json();

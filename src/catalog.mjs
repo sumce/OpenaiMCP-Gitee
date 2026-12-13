@@ -9,8 +9,12 @@ export const validName=x=>typeof x==="string"&&x.length>0&&x.length<=128&&/^[A-Z
 export const validTool=t=>object(t)&&validName(t.name)&&object(t.inputSchema)&&t.inputSchema.type==="object"&&(t.description===undefined||typeof t.description==="string")&&(t.outputSchema===undefined||object(t.outputSchema)&&t.outputSchema.type==="object");
 export function classify(t){
   const a=object(t.annotations)?t.annotations:{};
-  // Explicit mutation, contradictory hints, and historically mutating operations override read hints.
-  const read=!legacyWrite.has(t.name)&&a.destructiveHint!==true&&a.readOnlyHint!==false&&(a.readOnlyHint===true||a.readOnlyHint===undefined&&legacyRead.has(t.name));
+  // Observed Gitee MCP on 2026-12-13: all 25 tools carry the same mcp-go
+  // default annotations, including known reads. Only the exact default
+  // tuple or missing hints receives the historical reviewed-read fallback.
+  const defaults=a.readOnlyHint===false&&a.destructiveHint===true&&a.idempotentHint===false&&a.openWorldHint===true;
+  const absent=a.readOnlyHint===undefined&&a.destructiveHint===undefined;
+  const read=!legacyWrite.has(t.name)&&((a.readOnlyHint===true&&a.destructiveHint!==true)||(legacyRead.has(t.name)&&(defaults||absent)));
   return {readOnlyHint:read,destructiveHint:!read&&(!additive.has(t.name)||a.destructiveHint===true),openWorldHint:true,idempotentHint:read};
 }
 export function upstreamAllowed(t,grant){
