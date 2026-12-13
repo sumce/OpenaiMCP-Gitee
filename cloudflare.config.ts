@@ -4,7 +4,7 @@ export default defineConfig({
   worker: {
     name: "openai-mcp-gitee",
     entrypoint: "./src/index.mjs",
-    compatibilityDate: "2026-12-09",
+    compatibilityDate: "2026-08-06",
     workersDev: false,
     previewUrls: false,
     env: {

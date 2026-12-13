@@ -13,7 +13,7 @@ const mf=new Miniflare({
   modules:[{type:"ESModule",path:"wrapper.mjs",contents:`import worker from "./bundle.mjs";
 export default {fetch(request,env,ctx){const allow={limit:async()=>({success:true})};return worker.fetch(request,{...env,AUTH_LIMIT:allow,MCP_LIMIT:allow},ctx);}};`},
     {type:"ESModule",path:"bundle.mjs",contents:bundle}],
-  compatibilityDate:"2026-12-09",
+  compatibilityDate:"2026-08-06",
   kvNamespaces:["OAUTH_KV"],bindings:{PUBLIC_ORIGIN:origin},fetchMock,
 });
 const call=(p,init={})=>mf.dispatchFetch(origin+p,{redirect:"manual",...init});
