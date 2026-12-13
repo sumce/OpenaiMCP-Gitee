@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.3
+- Add list_repo_branches, create_branch, commit_file and commit_files with explicit write authorization, non-default branch checks and validated paths.
+
+
 ## 0.3.2
 - Replace broken file tool with fixed-origin REST reader, UTF-8 decoding, explicit structured output and size/path validation.
 - Refresh connection instructions and add MIT license/security policy.

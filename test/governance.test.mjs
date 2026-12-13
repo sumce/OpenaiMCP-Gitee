@@ -11,7 +11,7 @@ test("CIMD allowlist rejects arbitrary fetch targets",()=>{
 test("catalog and execution policy agree, unknown tools fail closed",()=>{
   const tool=name=>({name,description:"x",inputSchema:{type:"object"},annotations:{readOnlyHint:true},_meta:{"openai/profile":true}});
   const input=[tool("list_user_repos"),tool("merge_pull"),tool("unknown"),tool(PROFILE),tool("list_user_repos")];
-  const list=governedTools(input,{});assert.deepEqual(list.map(t=>t.name),["list_user_repos","get_file_content",PROFILE]);
+  const list=governedTools(input,{});assert.deepEqual(list.map(t=>t.name),["list_user_repos","get_file_content",PROFILE,"list_repo_branches"]);
   assert.equal(list[0]._meta["openai/profile"],undefined);assert.equal(list[2]._meta["openai/profile"],true);
   const write=governedTools(input,{allowWrite:true});assert.equal(write[1].annotations.destructiveHint,true);assert.equal(write[1].annotations.readOnlyHint,false);
   assert.equal(allowedTool("unknown",{allowWrite:true}),false);
@@ -26,5 +26,5 @@ test("SSE catalog normalization retains only reviewed tools",async()=>{
   const g=await newGrant(tok,randomCode());
   const request=new Request("https://gateway.example/mcp",{method:"POST",headers:{"content-type":"application/json"},body:JSON.stringify({jsonrpc:"2.0",id:9,method:"tools/list"})});
   const response=await governedMcp(request,g,{get:async()=>null},"https://gateway.example",async()=>new Response("event: message\r\ndata: "+JSON.stringify({jsonrpc:"2.0",id:9,result:{tools:[{name:"get_file_content",description:"read",inputSchema:{type:"object"}}]}})+"\r\n\r\n",{headers:{"content-type":"text/event-stream"}}));
-  assert.deepEqual((await response.json()).result.tools.map(t=>t.name),["get_file_content",PROFILE]);
+  assert.deepEqual((await response.json()).result.tools.map(t=>t.name),["get_file_content",PROFILE,"list_repo_branches"]);
 });
