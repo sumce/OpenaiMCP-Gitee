@@ -8,7 +8,7 @@ export default defineConfig({
     workersDev: true,
     previewUrls: false,
     env: {
-      OAUTH_KV: bindings.kv({ name: "openai-mcp-gitee-oauth" }),
+      OAUTH_KV: bindings.kv(),
       GITEE_PAT: bindings.secret(),
       OWNER_SECRET: bindings.secret(),
       PUBLIC_ORIGIN: bindings.secret(),
