@@ -1,0 +1,32 @@
+name: Export v0.3.1 Worker bundle
+on:
+  push:
+    branches: [deploy/public-v0.3.1]
+    paths: ['.github/workflows/export-worker.yml']
+permissions:
+  contents: write
+jobs:
+  bundle:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: deploy/public-v0.3.1
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '22'
+      - run: npm install
+      - run: npm test
+      - run: npm run build
+      - run: npm run test:integration
+      - name: Export bundle
+        run: |
+          mkdir -p deployment
+          cp .cloudflare/output/v1/workers/default/bundle/index.js deployment/index.js
+          cp package-lock.json deployment/package-lock.json
+          sha256sum deployment/index.js > deployment/sha256.txt
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add deployment
+          git commit -m "build: export validated v0.3.1 Worker bundle" || exit 0
+          git push origin HEAD:deploy/public-v0.3.1
