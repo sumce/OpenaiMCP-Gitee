@@ -88,6 +88,6 @@ export default {async fetch(request,env,ctx){
       if(!Array.isArray(meta.redirect_uris)||!meta.redirect_uris.length||meta.redirect_uris.length>5||!meta.redirect_uris.every(validRedirect))return reply(400,"Unsupported redirect URI");
     }catch{return reply(400,"Invalid client registration");}
   }
-  const provider=new OAuthProvider({apiRoute:"/mcp",apiHandler,defaultHandler,authorizeEndpoint:"/authorize",tokenEndpoint:"/oauth/token",clientRegistrationEndpoint:"/oauth/register",scopesSupported:[SCOPE],requiredScopes:[SCOPE],accessTokenTTL:900,refreshTokenTTL:GRANT_TTL,resourceMetadata:{resource:env.PUBLIC_ORIGIN+"/mcp",authorization_servers:[env.PUBLIC_ORIGIN],scopes_supported:[SCOPE]}});
+  const provider=new OAuthProvider({apiRoute:"/mcp",apiHandler,defaultHandler,authorizeEndpoint:"/authorize",tokenEndpoint:"/oauth/token",clientRegistrationEndpoint:"/oauth/register",scopesSupported:[SCOPE],requiredScopes:[SCOPE],accessTokenTTL:900,refreshTokenTTL:GRANT_TTL,resourceMetadata:{resource:env.PUBLIC_ORIGIN+"/mcp",authorization_servers:[env.PUBLIC_ORIGIN]}});
   return provider.fetch(request,env,ctx);
 }};
