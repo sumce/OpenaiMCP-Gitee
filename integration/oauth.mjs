@@ -33,6 +33,8 @@ async function authorize(pat,useCimd=false,write=false,signed=false){
   const challenge=createHash("sha256").update(verifier).digest("base64url");
   const params=new URLSearchParams({response_type:"code",client_id:client.client_id,redirect_uri:callback,resource,scope:"mcp:access",state:"test-state",code_challenge:challenge,code_challenge_method:"S256"});
   const page=await expect(await call("/authorize?"+params),200);
+  assert.equal(page.headers.get("referrer-policy"),"strict-origin");
+  assert.match(page.headers.get("content-security-policy"),/form-action 'self' https:\/\/chatgpt\.com/);
   const cookie=page.headers.getSetCookie().map(c=>c.split(";")[0]).join("; ");
   const html=await page.text();
   const handle=html.match(/name="handle" value="([^"]+)"/)?.[1];
@@ -40,6 +42,8 @@ async function authorize(pat,useCimd=false,write=false,signed=false){
   assert.ok(handle&&recovery&&cookie,"Consent must be bound to browser");
   const form=new URLSearchParams({handle,recovery,pat,accept:"yes",decision:"approve",...(write?{write:"yes"}:{})});
   const headers={"content-type":"application/x-www-form-urlencoded",origin,cookie};
+  const bad=await expect(await call("/authorize",{method:"POST",headers:{...headers,origin:"null"},body:form.toString()}),403);
+  assert.match(await bad.text(),/AUTH_ORIGIN/);
   const response=await expect(await call("/authorize",{method:"POST",headers,body:form.toString()}),302);
   const redirect=new URL(response.headers.get("location"));
   assert.equal(redirect.origin,"https://chatgpt.com");assert.equal(redirect.searchParams.get("state"),"test-state");
