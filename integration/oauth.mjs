@@ -81,7 +81,7 @@ try{
   const catalog={jsonrpc:"2.0",id:2,result:{tools:[tool("list_user_repos"),tool("create_issue"),tool("unreviewed"),tool("gateway_get_profile")]}};
   upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_a"}}).reply(200,JSON.stringify(catalog),{headers:{"content-type":"application/json"}});
   const listed=await (await expect(await send(a.access,null,{jsonrpc:"2.0",id:2,method:"tools/list"}),200)).json();
-  assert.deepEqual(listed.result.tools.map(t=>t.name),["list_user_repos","gateway_get_profile"]);assert.equal(listed.result.tools[0].annotations.readOnlyHint,true);
+  assert.deepEqual(listed.result.tools.map(t=>t.name),["list_user_repos","get_file_content","gateway_get_profile"]);assert.equal(listed.result.tools[0].annotations.readOnlyHint,true);
   const write={jsonrpc:"2.0",id:3,method:"tools/call",params:{name:"create_issue",arguments:{}}};
   assert.equal((await (await expect(await send(a.access,null,write),200)).json()).error.code,-32602);
   upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_b"}}).reply(200,'{"allowed":true}',{headers:{"content-type":"application/json"}});
@@ -90,6 +90,12 @@ try{
   const profileReq={jsonrpc:"2.0",id:4,method:"tools/call",params:{name:"gateway_get_profile",arguments:{}}};
   const profile=(await (await expect(await send(a.access,null,profileReq),200)).json()).result;
   assert.equal(profile.structuredContent.nickname,"alice");assert.ok(profile.structuredContent.id.startsWith("gitee_"));
+  const fileReq={jsonrpc:"2.0",id:5,method:"tools/call",params:{name:"get_file_content",arguments:{owner:"alice",repo:"test",path:"README.md",ref:"main"}}};
+  const sample="# Hello 世界\n";
+  accounts.intercept({method:"GET",path:"/api/v5/repos/alice/test/contents/README.md?ref=main",headers:{authorization:"Bearer test_pat_for_account_a"}}).reply(200,JSON.stringify({type:"file",encoding:"base64",content:Buffer.from(sample).toString("base64"),size:Buffer.byteLength(sample)}),{headers:{"content-type":"application/json"}});
+  const read=(await (await expect(await send(a.access,null,fileReq),200)).json()).result;
+  assert.equal(read.structuredContent.file_content,sample);assert.equal(read.content[0].text,sample);
+  await expect(await send(b.access,session,fileReq),404);
   await expect(await call("/revoke",{method:"POST",headers:{"content-type":"application/x-www-form-urlencoded",origin},body:new URLSearchParams({code:a.recovery}).toString()}),200);
   await expect(await send(a.access),401);
   upstream.intercept({method:"POST",path:"/mcp",headers:{authorization:"Bearer test_pat_for_account_b"}}).reply(200,'{"owner":"B"}');

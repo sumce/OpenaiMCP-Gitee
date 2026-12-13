@@ -11,8 +11,8 @@ test("CIMD allowlist rejects arbitrary fetch targets",()=>{
 test("catalog and execution policy agree, unknown tools fail closed",()=>{
   const tool=name=>({name,description:"x",inputSchema:{type:"object"},annotations:{readOnlyHint:true},_meta:{"openai/profile":true}});
   const input=[tool("list_user_repos"),tool("merge_pull"),tool("unknown"),tool(PROFILE),tool("list_user_repos")];
-  const list=governedTools(input,{});assert.deepEqual(list.map(t=>t.name),["list_user_repos",PROFILE]);
-  assert.equal(list[0]._meta["openai/profile"],undefined);assert.equal(list[1]._meta["openai/profile"],true);
+  const list=governedTools(input,{});assert.deepEqual(list.map(t=>t.name),["list_user_repos","get_file_content",PROFILE]);
+  assert.equal(list[0]._meta["openai/profile"],undefined);assert.equal(list[2]._meta["openai/profile"],true);
   const write=governedTools(input,{allowWrite:true});assert.equal(write[1].annotations.destructiveHint,true);assert.equal(write[1].annotations.readOnlyHint,false);
   assert.equal(allowedTool("unknown",{allowWrite:true}),false);
 });
