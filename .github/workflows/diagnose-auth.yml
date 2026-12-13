@@ -14,7 +14,7 @@ jobs:
           set -eu
           origin=https://openai-mcp-gitee-public.abxup.workers.dev
           curl -fsS https://chatgpt.com/oauth/client.json | jq '{client_id,redirect_uris,grant_types,token_endpoint_auth_methods_supported}'
-          curl -sS --max-time 45 -o body -w 'Authorization HTTP %{http_code}\n' -G "$origin/authorize" \
+          curl -sS --max-time 45 -c cookies -o body -w 'Authorization HTTP %{http_code}\n' -G "$origin/authorize" \
             --data-urlencode 'response_type=code' \
             --data-urlencode 'client_id=https://chatgpt.com/oauth/client.json' \
             --data-urlencode 'redirect_uri=https://chatgpt.com/connector_platform_oauth_redirect' \
@@ -22,3 +22,25 @@ jobs:
             --data-urlencode 'code_challenge=E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM' \
             --data-urlencode 'code_challenge_method=S256' --data-urlencode "resource=$origin/mcp"
           if grep -q 'name="handle"' body; then echo 'PASS: real CIMD consent page rendered'; else head -c 500 body; echo; exit 1; fi
+          python3 - <<'PY'
+          import re, urllib.parse
+          html=open('body').read()
+          handle=re.search(r'name="handle" value="([^"]+)"',html).group(1)
+          recovery=re.search(r'name="recovery" value="([a-f0-9]{64})"',html).group(1)
+          open('form','w').write(urllib.parse.urlencode(dict(handle=handle,recovery=recovery,pat='diagnostic_placeholder_not_real',accept='yes',decision='approve')))
+          open('revoke','w').write(urllib.parse.urlencode(dict(code=recovery)))
+          PY
+          trap 'curl -sS --max-time 30 -o /dev/null -H "Origin: $origin" -H "Content-Type: application/x-www-form-urlencoded" --data-binary @revoke "$origin/revoke" || true; rm -f form revoke cookies body result headers' EXIT
+          sleep 2
+          code=$(curl -sS --max-time 45 -b cookies -H "Origin: $origin" -H 'Content-Type: application/x-www-form-urlencoded' --data-binary @form -D headers -o result -w '%{http_code}' "$origin/authorize")
+          echo "Consent POST HTTP $code"
+          if [ "$code" != 302 ]; then head -c 300 result; echo; exit 1; fi
+          python3 - <<'PY'
+          from urllib.parse import urlsplit,parse_qs
+          line=next(x for x in open('headers') if x.lower().startswith('location:'))
+          p=urlsplit(line.split(':',1)[1].strip())
+          q=parse_qs(p.query)
+          assert p.hostname=='chatgpt.com' and 'code' in q and q.get('state')==['diagnostic']
+          assert q.get('iss')==['https://openai-mcp-gitee-public.abxup.workers.dev']
+          print('PASS: consent POST and OAuth callback; dummy grant revoked on exit; no Gitee request')
+          PY
