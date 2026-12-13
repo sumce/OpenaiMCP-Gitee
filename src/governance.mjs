@@ -65,11 +65,12 @@ async function catalogMessage(response,id){
 }
 async function discover(request,grant,kv,fetcher,firstId){
   let session=request.headers.get("mcp-session-id");
+  const signal=AbortSignal.any([request.signal,AbortSignal.timeout(20000)]);
   const catalog=await collectCatalog(async(cursor,page)=>{
     const id=page===0&&firstId!==undefined?firstId:crypto.randomUUID();
     const headers=new Headers(request.headers);headers.delete("content-length");headers.set("accept","application/json, text/event-stream");
     if(session!==null)headers.set("mcp-session-id",session);
-    const query=new Request(request.url,{method:"POST",headers,signal:request.signal,body:JSON.stringify({jsonrpc:"2.0",id,method:"tools/list",params:cursor?{cursor}:{}})});
+    const query=new Request(request.url,{method:"POST",headers,signal,body:JSON.stringify({jsonrpc:"2.0",id,method:"tools/list",params:cursor?{cursor}:{}})});
     const r=await forwardGrant(query,grant,kv,fetcher);
     if(!r.ok){await r.body?.cancel();throw Error("Upstream catalog unavailable");}
     const msg=await catalogMessage(r,id);
