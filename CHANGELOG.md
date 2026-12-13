@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.5.0
+- Rebuild standalone Web and OAuth pages, shared design tokens, Chinese/English UI, system/light/dark modes, responsive layouts, accessibility and browser tests. Preserve OAuth and MCP behavior.
+
+
 ## 0.4.0
 - Dynamic paginated upstream discovery, per-call membership and risk enforcement, explicit future-tool consent, and coverage auditing. Existing grant scope retained.
 
